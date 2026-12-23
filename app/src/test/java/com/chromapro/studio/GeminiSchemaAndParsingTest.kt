@@ -6,10 +6,40 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class GeminiSchemaAndParsingTest {
+
+    @Test
+    fun routesAqKeysToVertexAiExpressAndAizaKeysToAiStudio() {
+        val vertexKey = "AQ.Ab8RN6SampleVertexKey123"
+        val aiStudioKey = "AIzaSySampleStudioKey456"
+
+        assertTrue(GeminiColoristClient.isVertexExpressKey(vertexKey))
+        assertEquals("Vertex AI Express", GeminiColoristClient.detectEndpointLabel(vertexKey))
+        assertEquals(
+            "https://aiplatform.googleapis.com/v1/publishers/google/models/gemini-2.5-flash:generateContent?key=$vertexKey",
+            GeminiColoristClient.resolveEndpointUrl(vertexKey)
+        )
+
+        assertFalse(GeminiColoristClient.isVertexExpressKey(aiStudioKey))
+        assertEquals("Google AI Studio", GeminiColoristClient.detectEndpointLabel(aiStudioKey))
+        assertEquals(
+            "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=$aiStudioKey",
+            GeminiColoristClient.resolveEndpointUrl(aiStudioKey)
+        )
+    }
+
+    @Test
+    fun extractsStructuredErrorMessageFromApiErrorJson() {
+        val raw = """{"error":{"code":403,"message":"API key not valid. Please pass a valid API key.","status":"PERMISSION_DENIED"}}"""
+        assertEquals(
+            "API key not valid. Please pass a valid API key.",
+            GeminiColoristClient.extractErrorMessage(raw)
+        )
+    }
 
     @Test
     fun responseSchemaContainsAllRequiredColoristFields() {

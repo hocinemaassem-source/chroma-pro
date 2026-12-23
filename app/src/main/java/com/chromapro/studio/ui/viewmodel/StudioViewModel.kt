@@ -6,16 +6,22 @@ import android.net.Uri
 import androidx.annotation.OptIn
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import androidx.media3.common.Effect
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.effect.Presentation
 import androidx.media3.exoplayer.ExoPlayer
+import com.chromapro.studio.ai.GeminiColoristClient
 import com.chromapro.studio.ai.HybridColoristEngine
 import com.chromapro.studio.gl.ChromaColorGlEffect
 import com.chromapro.studio.gl.GradingRenderState
-import com.chromapro.studio.media.VideoExportManager
+import com.chromapro.studio.media.ExportCoordinator
+import com.chromapro.studio.media.ExportJobRequest
 import com.chromapro.studio.media.VideoMetadataAnalyzer
 import com.chromapro.studio.model.AppLanguage
+import com.chromapro.studio.model.AspectRatioOption
+import com.chromapro.studio.model.CinematicLutPreset
 import com.chromapro.studio.model.ColorGradingParams
 import com.chromapro.studio.model.ExportConfig
 import com.chromapro.studio.model.ExportPresetId
@@ -26,6 +32,8 @@ import com.chromapro.studio.model.StudioUiState
 import com.chromapro.studio.model.TargetResolution
 import com.chromapro.studio.model.VideoCodec
 import com.chromapro.studio.security.ApiKeyStore
+import com.chromapro.studio.security.CustomPresetStore
+import com.chromapro.studio.security.CustomUserPreset
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -39,9 +47,10 @@ import java.util.concurrent.atomic.AtomicReference
 class StudioViewModel(application: Application) : AndroidViewModel(application) {
 
     private val apiKeyStore = ApiKeyStore(application)
+    private val customPresetStore = CustomPresetStore(application)
+    private val geminiClient = GeminiColoristClient()
     private val metadataAnalyzer = VideoMetadataAnalyzer(application)
-    private val hybridColorist = HybridColoristEngine(application)
-    private val exportManager = VideoExportManager(application)
+    private val hybridColorist = HybridColoristEngine(application, geminiClient)
 
     private val renderStateRef = AtomicReference(GradingRenderState())
     private val liveGlEffect = ChromaColorGlEffect.forLivePreview(renderStateRef)
@@ -51,17 +60,53 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         setVideoEffects(listOf(liveGlEffect))
     }
 
+    private val initialKey = apiKeyStore.getApiKey()
     private val _uiState = MutableStateFlow(
         StudioUiState(
-            hasApiKey = apiKeyStore.hasApiKey(),
-            appLanguage = apiKeyStore.getLanguage()
+            hasApiKey = !initialKey.isNullOrBlank(),
+            apiKeyEndpointLabel = initialKey?.let { GeminiColoristClient.detectEndpointLabel(it) }.orEmpty(),
+            appLanguage = apiKeyStore.getLanguage(),
+            customPresets = customPresetStore.loadAll()
         )
     )
     val uiState: StateFlow<StudioUiState> = _uiState.asStateFlow()
 
     private var analyzeJob: Job? = null
     private var gradeJob: Job? = null
+    private var testKeyJob: Job? = null
     private var lastPausedRedrawMs: Long = 0L
+    private var savedPosBeforeExportMs: Long = 0L
+    private var playerDetachedForExport: Boolean = false
+
+    init {
+        observeExportServiceState()
+    }
+
+    private fun observeExportServiceState() {
+        viewModelScope.launch {
+            ExportCoordinator.state.collect { exportState ->
+                val wasDetached = playerDetachedForExport
+                val isFinished = exportState is ExportUiState.Completed ||
+                    exportState is ExportUiState.Failed ||
+                    exportState is ExportUiState.Idle
+
+                _uiState.update { state ->
+                    state.copy(
+                        exportState = exportState,
+                        exportErrorDialogDetails = if (exportState is ExportUiState.Failed) {
+                            exportState.technicalDetails
+                        } else {
+                            state.exportErrorDialogDetails
+                        }
+                    )
+                }
+
+                if (wasDetached && isFinished) {
+                    reattachPreviewPlayerAfterExport()
+                }
+            }
+        }
+    }
 
     fun onVideoSelected(uri: Uri) {
         val app = getApplication<Application>()
@@ -74,7 +119,12 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
 
         analyzeJob?.cancel()
         gradeJob?.cancel()
-        exportManager.cancel()
+        if (isExportActive()) {
+            ExportCoordinator.cancel(app)
+        } else {
+            ExportCoordinator.resetToIdle()
+        }
+        playerDetachedForExport = false
 
         _uiState.update {
             it.copy(
@@ -83,20 +133,22 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                 isAnalyzingVideo = true,
                 isGrading = false,
                 gradingParams = ColorGradingParams.Neutral,
+                lutPreset = CinematicLutPreset.NONE,
+                lutIntensity = 0.75f,
+                aspectRatio = AspectRatioOption.ORIGINAL,
                 gradingSource = GradingSource.NONE,
                 fallbackReason = null,
                 compareSplitEnabled = false,
                 splitPosition = 0.5f,
                 holdOriginal = false,
+                isExportPreviewMode = false,
                 exportState = ExportUiState.Idle,
+                exportErrorDialogDetails = null,
                 errorBanner = null
             )
         }
         syncRenderState()
-
-        player.setMediaItem(MediaItem.fromUri(uri))
-        player.prepare()
-        player.playWhenReady = true
+        attachLiveEffectsToPlayer(uri, seekPositionMs = 0L, autoPlay = true)
 
         analyzeJob = viewModelScope.launch {
             try {
@@ -169,20 +221,101 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         syncRenderState(triggerPausedRedraw = true)
     }
 
-    fun applyStudioLook(look: ColorGradingParams) {
+    fun selectLutPreset(preset: CinematicLutPreset) {
         _uiState.update {
             it.copy(
-                gradingParams = look.sanitized(),
-                gradingSource = if (look.isIdentity()) GradingSource.NONE else GradingSource.MANUAL,
-                fallbackReason = null,
+                lutPreset = preset,
+                holdOriginal = false,
+                gradingSource = if (preset == CinematicLutPreset.NONE && it.gradingParams.isIdentity()) {
+                    GradingSource.NONE
+                } else {
+                    GradingSource.MANUAL
+                }
+            )
+        }
+        syncRenderState(triggerPausedRedraw = true)
+    }
+
+    fun updateLutIntensity(intensity: Float) {
+        _uiState.update {
+            it.copy(
+                lutIntensity = intensity.coerceIn(0f, 1f),
                 holdOriginal = false
             )
         }
         syncRenderState(triggerPausedRedraw = true)
     }
 
+    fun selectAspectRatio(aspectRatio: AspectRatioOption) {
+        if (_uiState.value.aspectRatio == aspectRatio) return
+        _uiState.update { it.copy(aspectRatio = aspectRatio) }
+        val uri = _uiState.value.selectedVideoUri ?: return
+        if (!playerDetachedForExport) {
+            val pos = player.currentPosition.coerceAtLeast(0L)
+            val wasPlaying = player.isPlaying
+            attachLiveEffectsToPlayer(uri, seekPositionMs = pos, autoPlay = wasPlaying)
+        }
+    }
+
+    fun saveCustomPreset(name: String) {
+        val s = _uiState.value
+        val preset = CustomUserPreset(
+            name = name.trim().ifEmpty { "Studio Look" },
+            params = s.gradingParams.sanitized(),
+            lutPresetId = s.lutPreset.name,
+            lutIntensity = s.lutIntensity,
+            aspectRatioId = s.aspectRatio.name
+        )
+        val updated = customPresetStore.savePreset(preset)
+        _uiState.update { it.copy(customPresets = updated) }
+    }
+
+    fun applyCustomPreset(preset: CustomUserPreset) {
+        val ratio = AspectRatioOption.fromNameOrOriginal(preset.aspectRatioId)
+        val ratioChanged = ratio != _uiState.value.aspectRatio
+        _uiState.update {
+            it.copy(
+                gradingParams = preset.params.sanitized(),
+                lutPreset = CinematicLutPreset.fromNameOrNone(preset.lutPresetId),
+                lutIntensity = preset.lutIntensity.coerceIn(0f, 1f),
+                aspectRatio = ratio,
+                gradingSource = GradingSource.MANUAL,
+                fallbackReason = null,
+                holdOriginal = false
+            )
+        }
+        syncRenderState(triggerPausedRedraw = true)
+        val uri = _uiState.value.selectedVideoUri
+        if (ratioChanged && uri != null && !playerDetachedForExport) {
+            val pos = player.currentPosition.coerceAtLeast(0L)
+            attachLiveEffectsToPlayer(uri, seekPositionMs = pos, autoPlay = player.isPlaying)
+        }
+    }
+
+    fun deleteCustomPreset(id: String) {
+        val updated = customPresetStore.deletePreset(id)
+        _uiState.update { it.copy(customPresets = updated) }
+    }
+
     fun resetGrading() {
-        applyStudioLook(ColorGradingParams.Neutral)
+        val ratioChanged = _uiState.value.aspectRatio != AspectRatioOption.ORIGINAL
+        _uiState.update {
+            it.copy(
+                gradingParams = ColorGradingParams.Neutral,
+                lutPreset = CinematicLutPreset.NONE,
+                lutIntensity = 0.75f,
+                aspectRatio = AspectRatioOption.ORIGINAL,
+                gradingSource = GradingSource.NONE,
+                fallbackReason = null,
+                holdOriginal = false
+            )
+        }
+        syncRenderState(triggerPausedRedraw = true)
+        val uri = _uiState.value.selectedVideoUri
+        if (ratioChanged && uri != null && !playerDetachedForExport) {
+            val pos = player.currentPosition.coerceAtLeast(0L)
+            attachLiveEffectsToPlayer(uri, seekPositionMs = pos, autoPlay = player.isPlaying)
+        }
     }
 
     fun toggleCompareSplit() {
@@ -205,21 +338,55 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         syncRenderState(triggerPausedRedraw = true)
     }
 
+    fun toggleMute() {
+        val newMuted = !_uiState.value.isMuted
+        player.volume = if (newMuted) 0f else 1f
+        _uiState.update { it.copy(isMuted = newMuted) }
+    }
+
     fun selectTab(tab: StudioTab) {
         _uiState.update { it.copy(activeTab = tab) }
     }
 
+    /**
+     * Opens the Export bottom sheet WITHOUT pausing, blocking, or detaching ExoPlayer.
+     */
     fun openExportSheet() {
-        _uiState.update { it.copy(showExportSheet = true) }
+        _uiState.update { it.copy(showExportSheet = true, isExportPreviewMode = false) }
+    }
+
+    fun enterExportPreviewMode() {
+        _uiState.update {
+            it.copy(
+                showExportSheet = false,
+                isExportPreviewMode = true,
+                compareSplitEnabled = false,
+                holdOriginal = false
+            )
+        }
+        syncRenderState(triggerPausedRedraw = true)
+        if (!player.isPlaying && player.playbackState == Player.STATE_READY) {
+            player.play()
+        }
+    }
+
+    fun exitExportPreviewMode(reopenSheet: Boolean) {
+        _uiState.update {
+            it.copy(
+                isExportPreviewMode = false,
+                showExportSheet = reopenSheet
+            )
+        }
     }
 
     fun dismissExportSheet() {
-        if (_uiState.value.exportState is ExportUiState.Running ||
-            _uiState.value.exportState is ExportUiState.SavingToGallery
-        ) {
-            return
-        }
+        if (isExportActive()) return
+        ExportCoordinator.resetToIdle()
         _uiState.update { it.copy(showExportSheet = false, exportState = ExportUiState.Idle) }
+    }
+
+    fun dismissExportErrorDialog() {
+        _uiState.update { it.copy(exportErrorDialogDetails = null) }
     }
 
     fun selectExportPreset(presetId: ExportPresetId) {
@@ -248,54 +415,68 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    /**
+     * Cleanly releases ExoPlayer's EGL context & hardware decoder BEFORE starting Transformer
+     * inside ExportForegroundService, preventing GPU/codec crashes on ColorOS & Android devices.
+     */
     fun startHardwareExport() {
         val state = _uiState.value
         val sourceUri = state.selectedVideoUri ?: return
         val metadata = state.analysisResult?.metadata ?: return
 
-        player.pause()
-        _uiState.update { it.copy(exportState = ExportUiState.Running(0)) }
+        // 1. Detach preview EGL context & hardware decoder cleanly before Transformer starts
+        savedPosBeforeExportMs = player.currentPosition.coerceAtLeast(0L)
+        playerDetachedForExport = true
+        runCatching {
+            player.pause()
+            player.stop()
+            player.clearMediaItems()
+            player.setVideoEffects(emptyList())
+        }
 
-        exportManager.startExport(
-            scope = viewModelScope,
+        _uiState.update {
+            it.copy(
+                showExportSheet = true,
+                isExportPreviewMode = false,
+                exportErrorDialogDetails = null,
+                exportState = ExportUiState.Running(0)
+            )
+        }
+
+        // 2. Launch resilient Foreground Service
+        val request = ExportJobRequest(
             sourceUri = sourceUri,
             metadata = metadata,
-            gradingParams = state.gradingParams,
-            exportConfig = state.exportConfig,
-            onProgress = { pct ->
-                _uiState.update { it.copy(exportState = ExportUiState.Running(pct)) }
-            },
-            onSaving = {
-                _uiState.update { it.copy(exportState = ExportUiState.SavingToGallery) }
-            },
-            onCompleted = { saved ->
-                _uiState.update {
-                    it.copy(
-                        exportState = ExportUiState.Completed(
-                            savedUri = saved.uri,
-                            fileName = saved.displayName,
-                            fileSizeBytes = saved.sizeBytes
-                        )
-                    )
-                }
-            },
-            onError = { err ->
-                _uiState.update { it.copy(exportState = ExportUiState.Failed(err)) }
-            }
+            gradingParams = state.gradingParams.sanitized(),
+            lutPreset = state.lutPreset,
+            lutIntensity = state.lutIntensity,
+            aspectRatio = state.aspectRatio,
+            exportConfig = state.exportConfig
         )
+        ExportCoordinator.start(getApplication(), request)
     }
 
     fun cancelExport() {
-        exportManager.cancel()
-        _uiState.update { it.copy(exportState = ExportUiState.Idle) }
+        ExportCoordinator.cancel(getApplication())
     }
 
     fun openSettings() {
-        _uiState.update { it.copy(showSettingsDialog = true) }
+        _uiState.update {
+            it.copy(
+                showSettingsDialog = true,
+                apiKeyTestResult = null
+            )
+        }
     }
 
     fun dismissSettings() {
-        _uiState.update { it.copy(showSettingsDialog = false) }
+        testKeyJob?.cancel()
+        _uiState.update {
+            it.copy(
+                showSettingsDialog = false,
+                isTestingApiKey = false
+            )
+        }
     }
 
     fun getStoredApiKeyMasked(): String {
@@ -306,12 +487,40 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
 
     fun saveApiKey(newKey: String) {
         apiKeyStore.saveApiKey(newKey)
-        _uiState.update { it.copy(hasApiKey = apiKeyStore.hasApiKey()) }
+        val stored = apiKeyStore.getApiKey()
+        _uiState.update {
+            it.copy(
+                hasApiKey = !stored.isNullOrBlank(),
+                apiKeyEndpointLabel = stored?.let { k -> GeminiColoristClient.detectEndpointLabel(k) }.orEmpty(),
+                apiKeyTestResult = null
+            )
+        }
     }
 
     fun clearApiKey() {
         apiKeyStore.clearApiKey()
-        _uiState.update { it.copy(hasApiKey = false) }
+        _uiState.update {
+            it.copy(
+                hasApiKey = false,
+                apiKeyEndpointLabel = "",
+                apiKeyTestResult = null
+            )
+        }
+    }
+
+    fun testApiKey(candidateInput: String) {
+        val keyToTest = candidateInput.trim().ifEmpty { apiKeyStore.getApiKey().orEmpty() }
+        testKeyJob?.cancel()
+        _uiState.update { it.copy(isTestingApiKey = true, apiKeyTestResult = null) }
+        testKeyJob = viewModelScope.launch {
+            val result = geminiClient.testApiKey(keyToTest)
+            _uiState.update {
+                it.copy(
+                    isTestingApiKey = false,
+                    apiKeyTestResult = result
+                )
+            }
+        }
     }
 
     fun setAppLanguage(language: AppLanguage) {
@@ -321,6 +530,49 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
 
     fun clearErrorBanner() {
         _uiState.update { it.copy(errorBanner = null) }
+    }
+
+    private fun isExportActive(): Boolean {
+        val st = _uiState.value.exportState
+        return st is ExportUiState.Running || st is ExportUiState.SavingToGallery
+    }
+
+    private fun buildLiveEffects(): List<Effect> {
+        val effects = mutableListOf<Effect>()
+        val ratio = _uiState.value.aspectRatio.ratio
+        if (ratio != null) {
+            effects += Presentation.createForAspectRatio(
+                ratio,
+                Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP
+            )
+        }
+        effects += liveGlEffect
+        return effects
+    }
+
+    private fun attachLiveEffectsToPlayer(
+        uri: Uri,
+        seekPositionMs: Long,
+        autoPlay: Boolean
+    ) {
+        runCatching {
+            player.stop()
+            player.setVideoEffects(buildLiveEffects())
+            player.setMediaItem(MediaItem.fromUri(uri))
+            player.volume = if (_uiState.value.isMuted) 0f else 1f
+            player.prepare()
+            if (seekPositionMs > 0L) {
+                player.seekTo(seekPositionMs)
+            }
+            player.playWhenReady = autoPlay
+        }
+    }
+
+    private fun reattachPreviewPlayerAfterExport() {
+        playerDetachedForExport = false
+        val uri = _uiState.value.selectedVideoUri ?: return
+        syncRenderState()
+        attachLiveEffectsToPlayer(uri, seekPositionMs = savedPosBeforeExportMs, autoPlay = false)
     }
 
     private fun isArabicActive(): Boolean {
@@ -336,14 +588,19 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         renderStateRef.set(
             GradingRenderState(
                 params = s.gradingParams,
-                splitEnabled = s.compareSplitEnabled && !s.holdOriginal,
+                lutPreset = s.lutPreset,
+                lutIntensity = s.lutIntensity,
+                splitEnabled = s.compareSplitEnabled && !s.holdOriginal && !s.isExportPreviewMode,
                 splitPosition = s.splitPosition,
-                bypass = s.holdOriginal,
+                bypass = s.holdOriginal && !s.isExportPreviewMode,
                 hdrToneSafe = s.analysisResult?.metadata?.isHdr == true
             )
         )
-        // When paused, throttled seek-to-current refreshes the Media3 GL frame with new uniforms
-        if (triggerPausedRedraw && !player.isPlaying && player.playbackState == Player.STATE_READY) {
+        if (triggerPausedRedraw &&
+            !playerDetachedForExport &&
+            !player.isPlaying &&
+            player.playbackState == Player.STATE_READY
+        ) {
             val now = System.currentTimeMillis()
             if (now - lastPausedRedrawMs > 45L) {
                 lastPausedRedrawMs = now
@@ -354,7 +611,6 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
 
     override fun onCleared() {
         super.onCleared()
-        exportManager.cancel()
         player.release()
     }
 }

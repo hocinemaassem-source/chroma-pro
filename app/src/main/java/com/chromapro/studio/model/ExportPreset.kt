@@ -2,6 +2,7 @@ package com.chromapro.studio.model
 
 import androidx.media3.common.MimeTypes
 import kotlin.math.min
+import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 
 enum class VideoCodec(val mimeType: String, val label: String) {
@@ -43,21 +44,52 @@ data class ExportConfig(
         val requested = resolution.maxShortEdge ?: return null
         val sourceShortEdge = min(sourceWidth, sourceHeight)
         if (sourceShortEdge <= 0 || sourceShortEdge <= requested) return null
-        // Media codecs require even dimensions
         return requested - (requested % 2)
     }
 
     /**
-     * Computes even (width, height) dimensions preserving aspect ratio without upscaling.
-     * Returns null when the source resolution should be preserved untouched.
+     * Computes even (width, height) dimensions respecting both [aspectRatio] framing and
+     * [TargetResolution] cap without upscaling.
+     * Returns null when source dimensions and aspect ratio should be preserved untouched.
      */
-    fun resolveTargetDimensions(sourceWidth: Int, sourceHeight: Int): Pair<Int, Int>? {
-        val targetShort = resolveTargetShortEdge(sourceWidth, sourceHeight) ?: return null
-        val sourceShort = min(sourceWidth, sourceHeight).toDouble()
-        val scale = targetShort.toDouble() / sourceShort
-        val targetW = ((sourceWidth * scale).toInt() and 0x7FFFFFFE).coerceAtLeast(2)
-        val targetH = ((sourceHeight * scale).toInt() and 0x7FFFFFFE).coerceAtLeast(2)
-        return targetW to targetH
+    fun resolveTargetDimensions(
+        sourceWidth: Int,
+        sourceHeight: Int,
+        aspectRatio: AspectRatioOption = AspectRatioOption.ORIGINAL
+    ): Pair<Int, Int>? {
+        val safeW = sourceWidth.coerceAtLeast(2)
+        val safeH = sourceHeight.coerceAtLeast(2)
+        val targetRatio = aspectRatio.ratio
+
+        if (targetRatio == null) {
+            val targetShort = resolveTargetShortEdge(safeW, safeH) ?: return null
+            val sourceShort = min(safeW, safeH).toDouble()
+            val scale = targetShort.toDouble() / sourceShort
+            val targetW = ((safeW * scale).roundToInt() and 0x7FFFFFFE).coerceAtLeast(2)
+            val targetH = ((safeH * scale).roundToInt() and 0x7FFFFFFE).coerceAtLeast(2)
+            return targetW to targetH
+        }
+
+        // Compute cropped source dimensions matching the requested aspect ratio
+        val srcRatio = safeW.toFloat() / safeH.toFloat()
+        val croppedW: Float
+        val croppedH: Float
+        if (srcRatio > targetRatio) {
+            croppedH = safeH.toFloat()
+            croppedW = croppedH * targetRatio
+        } else {
+            croppedW = safeW.toFloat()
+            croppedH = croppedW / targetRatio
+        }
+
+        val croppedShort = min(croppedW, croppedH)
+        val capShort = resolution.maxShortEdge?.toFloat()
+        val finalShort = if (capShort != null && croppedShort > capShort) capShort else croppedShort
+        val scale = if (croppedShort > 0f) finalShort / croppedShort else 1f
+
+        val outW = ((croppedW * scale).roundToInt() and 0x7FFFFFFE).coerceAtLeast(2)
+        val outH = ((croppedH * scale).roundToInt() and 0x7FFFFFFE).coerceAtLeast(2)
+        return outW to outH
     }
 
     /**
@@ -67,7 +99,6 @@ data class ExportConfig(
         if (durationMs <= 0L) return 0L
         val durationSeconds = durationMs / 1000.0
         val totalBitsPerSecond = videoBitrateBps.toDouble() + (audioBitrateKbps * 1000.0)
-        // Add ~3% MP4 container/moov muxing overhead
         return ((totalBitsPerSecond / 8.0) * durationSeconds * 1.03).roundToLong()
     }
 

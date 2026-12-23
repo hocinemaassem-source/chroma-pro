@@ -17,41 +17,58 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AspectRatio
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.BarChart
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Face
 import androidx.compose.material.icons.rounded.RestartAlt
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.InputChip
+import androidx.compose.material3.InputChipDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.ScrollableTabRow
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRow
 import androidx.compose.material3.TabRowDefaults
 import androidx.compose.material3.TabRowDefaults.tabIndicatorOffset
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.chromapro.studio.R
+import com.chromapro.studio.model.AspectRatioOption
+import com.chromapro.studio.model.CinematicLutPreset
 import com.chromapro.studio.model.ColorGradingParams
 import com.chromapro.studio.model.GradingSource
 import com.chromapro.studio.model.StudioTab
 import com.chromapro.studio.model.StudioUiState
+import com.chromapro.studio.security.CustomUserPreset
 import com.chromapro.studio.ui.theme.ChromaColors
 import java.util.Locale
+import kotlin.math.roundToInt
 
 @Composable
 fun GradingControlsPanel(
@@ -60,7 +77,12 @@ fun GradingControlsPanel(
     onRunAiGrade: () -> Unit,
     onRunOfflineGrade: () -> Unit,
     onUpdateParams: ((ColorGradingParams) -> ColorGradingParams) -> Unit,
-    onApplyLook: (ColorGradingParams) -> Unit,
+    onSelectLut: (CinematicLutPreset) -> Unit,
+    onLutIntensityChange: (Float) -> Unit,
+    onSelectAspectRatio: (AspectRatioOption) -> Unit,
+    onSaveCustomPreset: (String) -> Unit,
+    onApplyCustomPreset: (CustomUserPreset) -> Unit,
+    onDeleteCustomPreset: (String) -> Unit,
     onReset: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -74,10 +96,11 @@ fun GradingControlsPanel(
             .background(ChromaColors.SurfaceCard)
             .border(1.dp, ChromaColors.BorderSubtle, RoundedCornerShape(18.dp))
     ) {
-        TabRow(
+        ScrollableTabRow(
             selectedTabIndex = selectedIndex,
             containerColor = ChromaColors.SurfaceDark,
             contentColor = ChromaColors.CyanAccent,
+            edgePadding = 8.dp,
             indicator = { tabPositions ->
                 if (selectedIndex < tabPositions.size) {
                     TabRowDefaults.SecondaryIndicator(
@@ -91,7 +114,8 @@ fun GradingControlsPanel(
                 val titleRes = when (tab) {
                     StudioTab.AI_BRAIN -> R.string.tab_ai
                     StudioTab.COLOR_TONE -> R.string.tab_color
-                    StudioTab.DETAIL_LOOKS -> R.string.tab_detail
+                    StudioTab.LUTS_PRESETS -> R.string.tab_luts
+                    StudioTab.FRAMING -> R.string.tab_framing
                 }
                 Tab(
                     selected = state.activeTab == tab,
@@ -99,7 +123,8 @@ fun GradingControlsPanel(
                     text = {
                         Text(
                             text = stringResource(titleRes),
-                            style = MaterialTheme.typography.labelLarge
+                            style = MaterialTheme.typography.labelLarge,
+                            maxLines = 1
                         )
                     },
                     selectedContentColor = ChromaColors.CyanAccent,
@@ -127,10 +152,18 @@ fun GradingControlsPanel(
                     onUpdateParams = onUpdateParams,
                     onReset = onReset
                 )
-                StudioTab.DETAIL_LOOKS -> DetailLooksTabContent(
-                    params = state.gradingParams,
+                StudioTab.LUTS_PRESETS -> LutsAndPresetsTabContent(
+                    state = state,
+                    onSelectLut = onSelectLut,
+                    onLutIntensityChange = onLutIntensityChange,
                     onUpdateParams = onUpdateParams,
-                    onApplyLook = onApplyLook
+                    onSaveCustomPreset = onSaveCustomPreset,
+                    onApplyCustomPreset = onApplyCustomPreset,
+                    onDeleteCustomPreset = onDeleteCustomPreset
+                )
+                StudioTab.FRAMING -> FramingTabContent(
+                    state = state,
+                    onSelectAspectRatio = onSelectAspectRatio
                 )
             }
         }
@@ -154,7 +187,7 @@ private fun AiBrainTabContent(
         Button(
             onClick = onRunAiGrade,
             enabled = analysisReady && !state.isGrading,
-            modifier = Modifier.weight(1.35f),
+            modifier = Modifier.weight(1.3f),
             colors = ButtonDefaults.buttonColors(
                 containerColor = ChromaColors.CyanAccent,
                 contentColor = ChromaColors.Obsidian
@@ -175,7 +208,7 @@ private fun AiBrainTabContent(
                 )
             }
             Spacer(modifier = Modifier.width(6.dp))
-            Text(text = stringResource(R.string.action_ai_grade))
+            Text(text = stringResource(R.string.action_ai_grade), maxLines = 1)
         }
 
         OutlinedButton(
@@ -190,7 +223,7 @@ private fun AiBrainTabContent(
                 modifier = Modifier.size(17.dp)
             )
             Spacer(modifier = Modifier.width(4.dp))
-            Text(text = stringResource(R.string.action_offline_grade))
+            Text(text = stringResource(R.string.action_offline_grade), maxLines = 1)
         }
     }
 
@@ -230,12 +263,10 @@ private fun AiBrainTabContent(
         }
     }
 
-    // Live Luminance Histogram Scope
     state.analysisResult?.let { analysis ->
         LumaHistogramScope(stats = analysis.histogramStats)
     }
 
-    // AI / Offline Reasoning Card
     if (state.gradingSource != GradingSource.NONE || state.gradingParams.reasoning.isNotBlank()) {
         Column(
             modifier = Modifier
@@ -374,15 +405,6 @@ private fun ColorToneTabContent(
         onValueChange = { v -> onUpdateParams { it.copy(vibrance = v) } },
         onResetSingle = { onUpdateParams { it.copy(vibrance = 0.0f) } }
     )
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun DetailLooksTabContent(
-    params: ColorGradingParams,
-    onUpdateParams: ((ColorGradingParams) -> ColorGradingParams) -> Unit,
-    onApplyLook: (ColorGradingParams) -> Unit
-) {
     GradingSliderRow(
         label = stringResource(R.string.param_sharpness),
         value = params.sharpness,
@@ -391,22 +413,35 @@ private fun DetailLooksTabContent(
         onValueChange = { v -> onUpdateParams { it.copy(sharpness = v) } },
         onResetSingle = { onUpdateParams { it.copy(sharpness = 0.0f) } }
     )
+}
 
-    SkinToneProtectRow(
-        checked = params.skinToneProtect,
-        onCheckedChange = { enabled ->
-            onUpdateParams { it.copy(skinToneProtect = enabled) }
-        }
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun LutsAndPresetsTabContent(
+    state: StudioUiState,
+    onSelectLut: (CinematicLutPreset) -> Unit,
+    onLutIntensityChange: (Float) -> Unit,
+    onUpdateParams: ((ColorGradingParams) -> ColorGradingParams) -> Unit,
+    onSaveCustomPreset: (String) -> Unit,
+    onApplyCustomPreset: (CustomUserPreset) -> Unit,
+    onDeleteCustomPreset: (String) -> Unit
+) {
+    var showSaveDialog by remember { mutableStateOf(false) }
+
+    Text(
+        text = stringResource(R.string.lut_section_title),
+        style = MaterialTheme.typography.labelLarge,
+        color = ChromaColors.CyanAccent
     )
 
-    Spacer(modifier = Modifier.height(4.dp))
-
-    val looks = listOf(
-        R.string.look_neutral to ColorGradingParams.Neutral,
-        R.string.look_cinema to ColorGradingParams.CinemaTealWarm,
-        R.string.look_vivid to ColorGradingParams.SocialVivid,
-        R.string.look_filmic to ColorGradingParams.FilmicSoft,
-        R.string.look_night to ColorGradingParams.NightRecovery
+    val luts = listOf(
+        CinematicLutPreset.NONE to R.string.lut_none,
+        CinematicLutPreset.CINEMA_TEAL_ORANGE to R.string.lut_cinema_teal,
+        CinematicLutPreset.WARM_FILM to R.string.lut_warm_film,
+        CinematicLutPreset.CLEAN_VLOG to R.string.lut_clean_vlog,
+        CinematicLutPreset.MOODY_DARK to R.string.lut_moody_dark,
+        CinematicLutPreset.VIBRANT_HDR to R.string.lut_vibrant_hdr,
+        CinematicLutPreset.BW_NOIR to R.string.lut_bw_noir
     )
 
     FlowRow(
@@ -414,17 +449,216 @@ private fun DetailLooksTabContent(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        looks.forEach { (labelRes, lookParams) ->
-            val selected = params.copy(reasoning = "") == lookParams.copy(reasoning = "")
+        luts.forEach { (preset, labelRes) ->
             FilterChip(
-                selected = selected,
-                onClick = { onApplyLook(lookParams) },
+                selected = state.lutPreset == preset,
+                onClick = { onSelectLut(preset) },
                 label = { Text(text = stringResource(labelRes)) },
                 colors = FilterChipDefaults.filterChipColors(
                     selectedContainerColor = ChromaColors.CyanMuted,
                     selectedLabelColor = ChromaColors.CyanAccent
                 )
             )
+        }
+    }
+
+    if (state.lutPreset != CinematicLutPreset.NONE) {
+        GradingSliderRow(
+            label = stringResource(R.string.lut_intensity, (state.lutIntensity * 100f).roundToInt()),
+            value = state.lutIntensity,
+            valueRange = 0f..1f,
+            valueText = "${(state.lutIntensity * 100f).roundToInt()}%",
+            onValueChange = onLutIntensityChange,
+            onResetSingle = { onLutIntensityChange(0.75f) }
+        )
+    }
+
+    HorizontalDivider(color = ChromaColors.BorderSubtle)
+
+    // Custom User Presets Section
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = stringResource(R.string.custom_presets_title),
+            style = MaterialTheme.typography.labelLarge,
+            color = ChromaColors.AmberAccent
+        )
+        OutlinedButton(
+            onClick = { showSaveDialog = true },
+            shape = RoundedCornerShape(10.dp)
+        ) {
+            Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+            Spacer(modifier = Modifier.width(4.dp))
+            Text(text = stringResource(R.string.action_save_preset))
+        }
+    }
+
+    if (state.customPresets.isEmpty()) {
+        Text(
+            text = stringResource(R.string.custom_presets_empty),
+            style = MaterialTheme.typography.bodySmall,
+            color = ChromaColors.TextSecondary
+        )
+    } else {
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            state.customPresets.forEach { preset ->
+                InputChip(
+                    selected = false,
+                    onClick = { onApplyCustomPreset(preset) },
+                    label = { Text(preset.name) },
+                    trailingIcon = {
+                        IconButton(
+                            onClick = { onDeleteCustomPreset(preset.id) },
+                            modifier = Modifier.size(18.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = null,
+                                modifier = Modifier.size(14.dp)
+                            )
+                        }
+                    },
+                    colors = InputChipDefaults.inputChipColors(
+                        containerColor = ChromaColors.SurfaceElevated,
+                        labelColor = ChromaColors.TextPrimary
+                    )
+                )
+            }
+        }
+    }
+
+    SkinToneProtectRow(
+        checked = state.gradingParams.skinToneProtect,
+        onCheckedChange = { enabled ->
+            onUpdateParams { it.copy(skinToneProtect = enabled) }
+        }
+    )
+
+    if (showSaveDialog) {
+        var presetName by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { showSaveDialog = false },
+            containerColor = ChromaColors.SurfaceDark,
+            title = { Text(stringResource(R.string.save_preset_dialog_title)) },
+            text = {
+                OutlinedTextField(
+                    value = presetName,
+                    onValueChange = { presetName = it },
+                    singleLine = true,
+                    placeholder = { Text(stringResource(R.string.save_preset_hint)) },
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        if (presetName.isNotBlank()) {
+                            onSaveCustomPreset(presetName)
+                            showSaveDialog = false
+                        }
+                    },
+                    enabled = presetName.isNotBlank(),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = ChromaColors.CyanAccent,
+                        contentColor = ChromaColors.Obsidian
+                    )
+                ) {
+                    Text(stringResource(R.string.action_save))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showSaveDialog = false }) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun FramingTabContent(
+    state: StudioUiState,
+    onSelectAspectRatio: (AspectRatioOption) -> Unit
+) {
+    val meta = state.analysisResult?.metadata
+
+    Text(
+        text = stringResource(R.string.framing_title),
+        style = MaterialTheme.typography.labelLarge,
+        color = ChromaColors.CyanAccent
+    )
+    Text(
+        text = stringResource(R.string.framing_subtitle),
+        style = MaterialTheme.typography.bodySmall,
+        color = ChromaColors.TextSecondary
+    )
+
+    val options = listOf(
+        AspectRatioOption.ORIGINAL to R.string.ratio_original,
+        AspectRatioOption.REELS_9_16 to R.string.ratio_reels,
+        AspectRatioOption.YOUTUBE_16_9 to R.string.ratio_youtube,
+        AspectRatioOption.SQUARE_1_1 to R.string.ratio_square
+    )
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        options.forEach { (option, labelRes) ->
+            val selected = state.aspectRatio == option
+            val dims = if (meta != null) {
+                state.exportConfig.resolveTargetDimensions(meta.displayWidth, meta.displayHeight, option)
+                    ?: (meta.displayWidth to meta.displayHeight)
+            } else {
+                null
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(
+                        if (selected) ChromaColors.CyanMuted.copy(alpha = 0.35f)
+                        else ChromaColors.SurfaceDark
+                    )
+                    .border(
+                        width = if (selected) 1.5.dp else 1.dp,
+                        color = if (selected) ChromaColors.CyanAccent else ChromaColors.BorderSubtle,
+                        shape = RoundedCornerShape(12.dp)
+                    )
+                    .clickable { onSelectAspectRatio(option) }
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.AspectRatio,
+                        contentDescription = null,
+                        tint = if (selected) ChromaColors.CyanAccent else ChromaColors.TextSecondary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Text(
+                        text = stringResource(labelRes),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = if (selected) ChromaColors.CyanAccent else ChromaColors.TextPrimary
+                    )
+                }
+                if (dims != null) {
+                    Text(
+                        text = "${dims.first}×${dims.second}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = ChromaColors.TextSecondary
+                    )
+                }
+            }
         }
     }
 }

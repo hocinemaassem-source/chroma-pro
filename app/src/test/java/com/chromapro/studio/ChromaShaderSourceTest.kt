@@ -7,15 +7,19 @@ import org.junit.Test
 class ChromaShaderSourceTest {
 
     @Test
-    fun shadersUseOpenGlEs300AndDeclareAllGradingUniforms() {
-        val vs = ChromaShaderSource.VERTEX_SHADER_GLSL_300
-        val fs = ChromaShaderSource.FRAGMENT_SHADER_GLSL_300
+    fun shadersUseOpenGlEs300AndEs100FallbackWithAllLutAndGradingUniforms() {
+        val vs300 = ChromaShaderSource.VERTEX_SHADER_GLSL_300
+        val fs300 = ChromaShaderSource.FRAGMENT_SHADER_GLSL_300
+        val vs100 = ChromaShaderSource.VERTEX_SHADER_GLSL_100
+        val fs100 = ChromaShaderSource.FRAGMENT_SHADER_GLSL_100
 
-        assertTrue(vs.startsWith("#version 300 es"))
-        assertTrue(fs.startsWith("#version 300 es"))
-        assertTrue(vs.contains("out vec2 vTexSamplingCoord;"))
-        assertTrue(fs.contains("in vec2 vTexSamplingCoord;"))
-        assertTrue(fs.contains("out vec4 fragColor;"))
+        assertTrue(vs300.startsWith("#version 300 es"))
+        assertTrue(fs300.startsWith("#version 300 es"))
+        assertTrue(fs300.contains("out vec4 fragColor;"))
+
+        assertTrue(vs100.contains("attribute vec4 aFramePosition;"))
+        assertTrue(fs100.contains("texture2D(uTexSampler"))
+        assertTrue(fs100.contains("gl_FragColor"))
 
         val requiredUniforms = listOf(
             "uTexSampler",
@@ -30,12 +34,18 @@ class ChromaShaderSourceTest {
             "uSharpness",
             "uSkinToneProtect",
             "uHdrToneSafe",
+            "uLutStyle",
+            "uLutIntensity",
             "uSplitEnabled",
             "uSplitPosition",
             "uBypass"
         )
         for (uniform in requiredUniforms) {
-            assertTrue("Missing uniform $uniform in fragment shader", fs.contains(uniform))
+            assertTrue("Missing uniform $uniform in ES 3.00 shader", fs300.contains(uniform))
+            assertTrue("Missing uniform $uniform in ES 1.00 shader", fs100.contains(uniform))
+        }
+        for (lutId in 1..6) {
+            assertTrue("Missing LUT style $lutId", fs300.contains("uLutStyle == $lutId"))
         }
     }
 }

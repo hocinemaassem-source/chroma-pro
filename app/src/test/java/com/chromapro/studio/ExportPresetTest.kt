@@ -1,10 +1,12 @@
 package com.chromapro.studio
 
+import com.chromapro.studio.model.AspectRatioOption
 import com.chromapro.studio.model.ExportConfig
 import com.chromapro.studio.model.ExportPresetId
 import com.chromapro.studio.model.TargetResolution
 import com.chromapro.studio.model.VideoCodec
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -16,19 +18,34 @@ class ExportPresetTest {
         val fhdPreset = ExportConfig.forPreset(ExportPresetId.TIKTOK_REELS)
         assertEquals(TargetResolution.FHD_1080P, fhdPreset.resolution)
 
-        // 4K vertical video (2160x3840) downscales short edge to 1080 -> 1080x1920
         assertEquals(1080, fhdPreset.resolveTargetShortEdge(2160, 3840))
         assertEquals(1080 to 1920, fhdPreset.resolveTargetDimensions(2160, 3840))
-
-        // 4K horizontal video (3840x2160) downscales -> 1920x1080
         assertEquals(1920 to 1080, fhdPreset.resolveTargetDimensions(3840, 2160))
 
-        // 720p source should NOT be upscaled to 1080p -> returns null (preserve source)
         assertNull(fhdPreset.resolveTargetShortEdge(1280, 720))
         assertNull(fhdPreset.resolveTargetDimensions(1280, 720))
-
-        // 1080p source already at 1080 -> returns null
         assertNull(fhdPreset.resolveTargetShortEdge(1920, 1080))
+    }
+
+    @Test
+    fun aspectRatioFramingProducesEvenDimensionsWithoutUpscaling() {
+        val fhdPreset = ExportConfig.forPreset(ExportPresetId.TIKTOK_REELS)
+
+        // 16:9 1920x1080 cropped to 9:16 Reels -> height=1080, width=606 (even)
+        val reels = fhdPreset.resolveTargetDimensions(1920, 1080, AspectRatioOption.REELS_9_16)
+        assertNotNull(reels)
+        assertEquals(0, reels!!.first % 2)
+        assertEquals(0, reels.second % 2)
+        assertTrue(reels.first < reels.second)
+
+        // 16:9 1920x1080 cropped to 1:1 Square -> 1080x1080
+        val square = fhdPreset.resolveTargetDimensions(1920, 1080, AspectRatioOption.SQUARE_1_1)
+        assertEquals(1080 to 1080, square)
+
+        // 4K 3840x2160 cropped to 1:1 with 720p WhatsApp cap -> 720x720
+        val waSquare = ExportConfig.forPreset(ExportPresetId.WHATSAPP_SMART)
+            .resolveTargetDimensions(3840, 2160, AspectRatioOption.SQUARE_1_1)
+        assertEquals(720 to 720, waSquare)
     }
 
     @Test
@@ -38,7 +55,6 @@ class ExportPresetTest {
         assertEquals(VideoCodec.H264, wa.codec)
         assertEquals(3.5f, wa.videoBitrateMbps, 0.01f)
 
-        // 60 seconds at ~3.628 Mbps ≈ 28 MB
         val estimated = wa.estimateOutputSizeBytes(60_000L)
         assertTrue("Expected 25-32 MB, got $estimated", estimated in 25_000_000L..32_000_000L)
     }

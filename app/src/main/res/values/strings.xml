@@ -14,6 +14,8 @@
     <string name="action_offline_grade">Offline Auto</string>
     <string name="action_compare">Split Compare</string>
     <string name="action_hold_original">Hold Original</string>
+    <string name="action_mute">Mute</string>
+    <string name="action_unmute">Unmute</string>
     <string name="action_play">Play</string>
     <string name="action_pause">Pause</string>
     <string name="action_cancel">Cancel</string>
@@ -22,11 +24,17 @@
     <string name="action_clear">Clear</string>
     <string name="action_share">Share Video</string>
     <string name="action_open_gallery">Open</string>
+    <string name="action_test_key">Test Key</string>
+    <string name="action_testing_key">Testing…</string>
+    <string name="action_copy_error">Copy Error</string>
+    <string name="action_copied">Copied</string>
+    <string name="action_preview_export">Preview Export</string>
+    <string name="action_back_to_export">Export Options</string>
 
     <!-- Empty state -->
     <string name="empty_title">Studio Ready</string>
-    <string name="empty_description">Select any video from your device to analyze exposure, run hybrid Gemini AI color grading, preview live OpenGL ES 3.0 shaders, and hardware-compress for social platforms.</string>
-    <string name="empty_privacy_note">Privacy-first: Only 1–3 downscaled keyframes (&lt;100KB) are sent to Gemini. Full video stays 100% on-device.</string>
+    <string name="empty_description">Select any video from your device to analyze exposure, run hybrid Gemini AI color grading, preview live GPU LUT shaders, and hardware-compress for social platforms.</string>
+    <string name="empty_privacy_note">Privacy-first: Only 1–3 downscaled keyframes (&lt;100KB) are sent to Gemini / Vertex AI. Full video stays 100% on-device.</string>
 
     <!-- Analysis & AI -->
     <string name="analyzing_video">Extracting keyframes &amp; technical metadata…</string>
@@ -42,11 +50,19 @@
     <string name="badge_sdr">SDR</string>
     <string name="luma_label">Luma %1$d%%</string>
 
-    <!-- Sliders -->
+    <!-- Live Luma / Exposure Meter -->
+    <string name="meter_title">Live Exposure Meter</string>
+    <string name="meter_underexposed">Underexposed</string>
+    <string name="meter_balanced">Balanced</string>
+    <string name="meter_hot">Hot Highlights</string>
+
+    <!-- Tabs -->
     <string name="tab_ai">AI Brain</string>
     <string name="tab_color">Color &amp; Tone</string>
-    <string name="tab_detail">Detail &amp; Looks</string>
+    <string name="tab_luts">LUTs &amp; Presets</string>
+    <string name="tab_framing">Framing</string>
 
+    <!-- Sliders -->
     <string name="param_exposure">Exposure</string>
     <string name="param_contrast">Contrast</string>
     <string name="param_saturation">Saturation</string>
@@ -58,14 +74,34 @@
     <string name="param_skin_protect">Skin Tone Protection</string>
     <string name="param_skin_protect_desc">Preserves natural human skin hues while boosting scene color</string>
 
-    <!-- Looks -->
-    <string name="look_neutral">Neutral</string>
-    <string name="look_cinema">Cinema Teal &amp; Warm</string>
-    <string name="look_vivid">Social Vivid</string>
-    <string name="look_filmic">Filmic Soft</string>
-    <string name="look_night">Night Recovery</string>
+    <!-- Cinematic GPU LUTs -->
+    <string name="lut_section_title">Cinematic GPU Looks (LUT Shaders)</string>
+    <string name="lut_intensity">Look Intensity (%1$d%%)</string>
+    <string name="lut_none">None</string>
+    <string name="lut_cinema_teal">Cinema Teal &amp; Orange</string>
+    <string name="lut_warm_film">Warm Film</string>
+    <string name="lut_clean_vlog">Clean Vlog</string>
+    <string name="lut_moody_dark">Moody Dark</string>
+    <string name="lut_vibrant_hdr">Vibrant HDR</string>
+    <string name="lut_bw_noir">B&amp;W Noir</string>
 
-    <!-- Export Sheet -->
+    <!-- Custom User Presets -->
+    <string name="custom_presets_title">My Custom Presets</string>
+    <string name="action_save_preset">Save Preset</string>
+    <string name="custom_presets_empty">Save your current manual or AI grade to reuse on any future video.</string>
+    <string name="save_preset_dialog_title">Save Custom Preset</string>
+    <string name="save_preset_hint">Preset name (e.g. Golden Desert)</string>
+
+    <!-- Aspect Ratio / Framing -->
+    <string name="framing_title">Aspect Ratio &amp; Social Framing</string>
+    <string name="framing_subtitle">GPU center-crop framing applied live in preview and hardware export</string>
+    <string name="ratio_original">Original</string>
+    <string name="ratio_reels">9:16 Reels / TikTok</string>
+    <string name="ratio_youtube">16:9 YouTube</string>
+    <string name="ratio_square">1:1 Square</string>
+    <string name="framing_output_dims">Output frame: %1$dx%2$d</string>
+
+    <!-- Export Sheet & Foreground Service -->
     <string name="export_title">Hardware Export &amp; Smart Compression</string>
     <string name="export_subtitle">GPU-rendered via Media3 Transformer • Original video is never modified</string>
     <string name="export_preset_master">Master Pro</string>
@@ -89,13 +125,18 @@
     <string name="export_complete">Export Saved to Gallery</string>
     <string name="export_size_summary">Saved as %1$s (%2$s)</string>
     <string name="export_failed">Export failed: %1$s</string>
+    <string name="export_error_dialog_title">Export Error Details</string>
+    <string name="export_preview_banner">Export Preview Active — Reviewing final grade &amp; framing before saving</string>
+    <string name="export_notif_channel">Hardware Video Export</string>
+    <string name="export_notif_channel_desc">Shows live GPU encoding progress for CHROMA PRO exports</string>
 
     <!-- Settings Dialog -->
     <string name="settings_title">Studio Settings</string>
-    <string name="settings_api_section">Gemini API Key (Encrypted Local Vault)</string>
-    <string name="settings_api_hint">Paste Gemini API Key (AIza…)</string>
-    <string name="settings_api_status_set">API Key stored securely with AES-256-GCM</string>
-    <string name="settings_api_status_missing">No API Key set — Offline Histogram Engine will be used automatically</string>
+    <string name="settings_api_section">Gemini / Vertex API Key (Encrypted Vault)</string>
+    <string name="settings_api_hint">Paste Gemini / Vertex API Key (AQ... or AIza...)</string>
+    <string name="settings_api_status_set">Stored securely (AES-256-GCM) • Route: %1$s</string>
+    <string name="settings_api_status_missing">No API Key set — Offline Histogram Engine runs automatically</string>
+    <string name="settings_route_preview">Detected route: %1$s</string>
     <string name="settings_language_section">Interface Language &amp; Layout Direction</string>
     <string name="lang_system">System Default</string>
     <string name="lang_english">English (LTR)</string>

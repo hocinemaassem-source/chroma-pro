@@ -1,5 +1,7 @@
 package com.chromapro.studio.ui.components
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -8,14 +10,23 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Key
+import androidx.compose.material.icons.rounded.NetworkCheck
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
@@ -30,12 +41,16 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import com.chromapro.studio.R
+import com.chromapro.studio.ai.ApiKeyTestResult
+import com.chromapro.studio.ai.GeminiColoristClient
 import com.chromapro.studio.model.AppLanguage
 import com.chromapro.studio.ui.theme.ChromaColors
 
@@ -44,14 +59,22 @@ import com.chromapro.studio.ui.theme.ChromaColors
 fun SettingsDialog(
     hasApiKey: Boolean,
     maskedKeyPreview: String,
+    storedEndpointLabel: String,
+    isTestingKey: Boolean,
+    apiKeyTestResult: ApiKeyTestResult?,
     selectedLanguage: AppLanguage,
     onSaveApiKey: (String) -> Unit,
     onClearApiKey: () -> Unit,
+    onTestApiKey: (String) -> Unit,
     onSelectLanguage: (AppLanguage) -> Unit,
     onDismiss: () -> Unit
 ) {
     var apiKeyInput by remember { mutableStateOf("") }
     var revealKey by remember { mutableStateOf(false) }
+
+    val activePreviewRoute = remember(apiKeyInput) {
+        if (apiKeyInput.isNotBlank()) GeminiColoristClient.detectEndpointLabel(apiKeyInput) else ""
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -66,8 +89,10 @@ fun SettingsDialog(
         },
         text = {
             Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Text(
                     text = stringResource(R.string.settings_api_section),
@@ -76,7 +101,7 @@ fun SettingsDialog(
                 )
                 Text(
                     text = if (hasApiKey) {
-                        "${stringResource(R.string.settings_api_status_set)} ($maskedKeyPreview)"
+                        "${stringResource(R.string.settings_api_status_set, storedEndpointLabel)} ($maskedKeyPreview)"
                     } else {
                         stringResource(R.string.settings_api_status_missing)
                     },
@@ -89,7 +114,12 @@ fun SettingsDialog(
                     onValueChange = { apiKeyInput = it },
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
-                    placeholder = { Text(stringResource(R.string.settings_api_hint)) },
+                    placeholder = {
+                        Text(
+                            text = stringResource(R.string.settings_api_hint),
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    },
                     leadingIcon = {
                         Icon(
                             imageVector = Icons.Rounded.Key,
@@ -108,6 +138,15 @@ fun SettingsDialog(
                     visualTransformation = if (revealKey) VisualTransformation.None else PasswordVisualTransformation()
                 )
 
+                if (activePreviewRoute.isNotEmpty()) {
+                    Text(
+                        text = stringResource(R.string.settings_route_preview, activePreviewRoute),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = ChromaColors.CyanAccent
+                    )
+                }
+
+                // Save / Clear row
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -135,10 +174,71 @@ fun SettingsDialog(
                                 onClearApiKey()
                                 apiKeyInput = ""
                             },
-                            modifier = Modifier.weight(0.8f)
+                            modifier = Modifier.weight(0.75f)
                         ) {
                             Text(text = stringResource(R.string.action_clear))
                         }
+                    }
+                }
+
+                // Real "Test Key" button
+                OutlinedButton(
+                    onClick = { onTestApiKey(apiKeyInput) },
+                    enabled = !isTestingKey && (apiKeyInput.isNotBlank() || hasApiKey),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    if (isTestingKey) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp),
+                            strokeWidth = 2.dp,
+                            color = ChromaColors.CyanAccent
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(text = stringResource(R.string.action_testing_key))
+                    } else {
+                        Icon(
+                            imageVector = Icons.Rounded.NetworkCheck,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(text = stringResource(R.string.action_test_key))
+                    }
+                }
+
+                // Live Test Key Result Box
+                if (apiKeyTestResult != null) {
+                    val accent = if (apiKeyTestResult.success) ChromaColors.EmeraldAccent else ChromaColors.RoseAccent
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(accent.copy(alpha = 0.12f))
+                            .border(1.dp, accent.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
+                            .padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (apiKeyTestResult.success) Icons.Rounded.CheckCircle else Icons.Rounded.ErrorOutline,
+                                contentDescription = null,
+                                tint = accent,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = apiKeyTestResult.endpointLabel,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = accent
+                            )
+                        }
+                        Text(
+                            text = apiKeyTestResult.message,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = ChromaColors.TextPrimary
+                        )
                     }
                 }
 

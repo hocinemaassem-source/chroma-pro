@@ -2,14 +2,19 @@ package com.chromapro.studio.ai
 
 import retrofit2.Response
 import retrofit2.http.Body
-import retrofit2.http.Header
 import retrofit2.http.POST
+import retrofit2.http.Url
 
 interface GeminiApiService {
 
-    @POST("v1beta/models/gemini-2.5-flash:generateContent")
-    suspend fun generateColorGrade(
-        @Header("x-goog-api-key") apiKey: String,
+    /**
+     * Supports dynamic full-URL routing between:
+     * - Vertex AI Express Mode (AQ.* keys): aiplatform.googleapis.com
+     * - Google AI Studio (AIza* and standard keys): generativelanguage.googleapis.com
+     */
+    @POST
+    suspend fun generateContent(
+        @Url fullUrl: String,
         @Body request: GeminiGenerateContentRequest
     ): Response<GeminiGenerateContentResponse>
 }

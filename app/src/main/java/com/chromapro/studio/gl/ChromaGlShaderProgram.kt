@@ -8,6 +8,7 @@ import androidx.media3.common.util.GlUtil
 import androidx.media3.common.util.Size
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.effect.BaseGlShaderProgram
+import com.chromapro.studio.model.CinematicLutPreset
 import com.chromapro.studio.model.ColorGradingParams
 import java.util.concurrent.atomic.AtomicReference
 
@@ -16,6 +17,8 @@ import java.util.concurrent.atomic.AtomicReference
  */
 data class GradingRenderState(
     val params: ColorGradingParams = ColorGradingParams.Neutral,
+    val lutPreset: CinematicLutPreset = CinematicLutPreset.NONE,
+    val lutIntensity: Float = 0.75f,
     val splitEnabled: Boolean = false,
     val splitPosition: Float = 0.5f,
     val bypass: Boolean = false,
@@ -23,7 +26,11 @@ data class GradingRenderState(
 )
 
 /**
- * Media3 GPU GlShaderProgram executing CHROMA PRO's OpenGL ES 3.0 fragment shader.
+ * Media3 GPU GlShaderProgram executing CHROMA PRO's color grading + LUT shader.
+ *
+ * Automatically compiles OpenGL ES 3.0 (#version 300 es) when the active EGL context
+ * supports ES 3.0+, and seamlessly falls back to GLSL ES 1.00 if Media3 created an ES 2.0
+ * SDR context on the device GPU — preventing shader-compilation export crashes.
  */
 @OptIn(UnstableApi::class)
 class ChromaGlShaderProgram(
@@ -36,15 +43,37 @@ class ChromaGlShaderProgram(
     private var outputHeight: Int = 1
 
     init {
+        glProgram = compileCompatibleProgram()
         try {
-            glProgram = GlProgram(
-                ChromaShaderSource.VERTEX_SHADER_GLSL_300,
-                ChromaShaderSource.FRAGMENT_SHADER_GLSL_300
-            )
             glProgram.setBufferAttribute(
                 "aFramePosition",
                 GlUtil.getNormalizedCoordinateBounds(),
                 GlUtil.HOMOGENEOUS_COORDINATE_VECTOR_SIZE
+            )
+        } catch (e: GlUtil.GlException) {
+            runCatching { glProgram.delete() }
+            throw VideoFrameProcessingException(e)
+        }
+    }
+
+    private fun compileCompatibleProgram(): GlProgram {
+        val versionStr = runCatching { GLES20.glGetString(GLES20.GL_VERSION) }.getOrNull().orEmpty()
+        val preferEs3 = versionStr.contains("ES 3.") || versionStr.contains("ES 3 ")
+
+        if (preferEs3) {
+            val es3Program = runCatching {
+                GlProgram(
+                    ChromaShaderSource.VERTEX_SHADER_GLSL_300,
+                    ChromaShaderSource.FRAGMENT_SHADER_GLSL_300
+                )
+            }.getOrNull()
+            if (es3Program != null) return es3Program
+        }
+
+        return try {
+            GlProgram(
+                ChromaShaderSource.VERTEX_SHADER_GLSL_100,
+                ChromaShaderSource.FRAGMENT_SHADER_GLSL_100
             )
         } catch (e: GlUtil.GlException) {
             throw VideoFrameProcessingException(e)
@@ -77,6 +106,8 @@ class ChromaGlShaderProgram(
             glProgram.setFloatUniform("uSharpness", p.sharpness)
             glProgram.setIntUniform("uSkinToneProtect", if (p.skinToneProtect) 1 else 0)
             glProgram.setIntUniform("uHdrToneSafe", if (state.hdrToneSafe) 1 else 0)
+            glProgram.setIntUniform("uLutStyle", state.lutPreset.shaderId)
+            glProgram.setFloatUniform("uLutIntensity", state.lutIntensity.coerceIn(0.0f, 1.0f))
             glProgram.setIntUniform("uSplitEnabled", if (state.splitEnabled) 1 else 0)
             glProgram.setFloatUniform("uSplitPosition", state.splitPosition.coerceIn(0.0f, 1.0f))
             glProgram.setIntUniform("uBypass", if (state.bypass) 1 else 0)
@@ -91,11 +122,19 @@ class ChromaGlShaderProgram(
 
     @Throws(VideoFrameProcessingException::class)
     override fun release() {
-        super.release()
+        var firstError: Exception? = null
+        try {
+            super.release()
+        } catch (e: Exception) {
+            firstError = e
+        }
         try {
             glProgram.delete()
-        } catch (e: GlUtil.GlException) {
-            throw VideoFrameProcessingException(e)
+        } catch (e: Exception) {
+            if (firstError == null) firstError = e
+        }
+        if (firstError != null) {
+            throw VideoFrameProcessingException(firstError)
         }
     }
 }

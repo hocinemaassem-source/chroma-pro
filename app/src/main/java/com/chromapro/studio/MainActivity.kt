@@ -1,7 +1,10 @@
 package com.chromapro.studio
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -13,6 +16,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.core.content.ContextCompat
 import androidx.core.os.LocaleListCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.chromapro.studio.model.AppLanguage
@@ -32,6 +36,10 @@ class MainActivity : AppCompatActivity() {
             viewModel.onVideoSelected(uri)
         }
     }
+
+    private val notificationPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { /* Export still works even if notifications are denied */ }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -59,16 +67,28 @@ class MainActivity : AppCompatActivity() {
                         onRunAiGrade = { viewModel.runHybridAutoGrade(forceOffline = false) },
                         onRunOfflineGrade = { viewModel.runHybridAutoGrade(forceOffline = true) },
                         onUpdateParams = viewModel::updateGradingParams,
-                        onApplyLook = viewModel::applyStudioLook,
+                        onSelectLut = viewModel::selectLutPreset,
+                        onLutIntensityChange = viewModel::updateLutIntensity,
+                        onSelectAspectRatio = viewModel::selectAspectRatio,
+                        onSaveCustomPreset = viewModel::saveCustomPreset,
+                        onApplyCustomPreset = viewModel::applyCustomPreset,
+                        onDeleteCustomPreset = viewModel::deleteCustomPreset,
                         onResetGrading = viewModel::resetGrading,
                         onToggleCompare = viewModel::toggleCompareSplit,
                         onSplitPositionChange = viewModel::updateSplitPosition,
                         onHoldOriginalChange = viewModel::setHoldOriginal,
+                        onToggleMute = viewModel::toggleMute,
                         onOpenExport = viewModel::openExportSheet,
+                        onEnterExportPreview = viewModel::enterExportPreviewMode,
+                        onExitExportPreview = viewModel::exitExportPreviewMode,
                         onDismissExport = viewModel::dismissExportSheet,
+                        onDismissExportErrorDialog = viewModel::dismissExportErrorDialog,
                         onSelectExportPreset = viewModel::selectExportPreset,
                         onUpdateCustomExport = viewModel::updateCustomExport,
-                        onStartExport = viewModel::startHardwareExport,
+                        onStartExport = {
+                            requestNotificationPermissionIfNeeded()
+                            viewModel.startHardwareExport()
+                        },
                         onCancelExport = viewModel::cancelExport,
                         onShareVideo = ::shareVideoUri,
                         onOpenVideo = ::openVideoUri,
@@ -76,6 +96,7 @@ class MainActivity : AppCompatActivity() {
                         onDismissSettings = viewModel::dismissSettings,
                         onSaveApiKey = viewModel::saveApiKey,
                         onClearApiKey = viewModel::clearApiKey,
+                        onTestApiKey = viewModel::testApiKey,
                         onSelectLanguage = { lang ->
                             viewModel.setAppLanguage(lang)
                             applyLocale(lang)
@@ -90,6 +111,18 @@ class MainActivity : AppCompatActivity() {
     override fun onStop() {
         super.onStop()
         viewModel.player.pause()
+    }
+
+    private fun requestNotificationPermissionIfNeeded() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val granted = ContextCompat.checkSelfPermission(
+                this,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!granted) {
+                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }
     }
 
     private fun applyLocale(language: AppLanguage) {

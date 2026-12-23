@@ -7,7 +7,8 @@ import androidx.security.crypto.MasterKey
 import com.chromapro.studio.model.AppLanguage
 
 /**
- * Local encrypted vault for storing the user's Gemini API key using Android Keystore (AES-256-GCM).
+ * Local encrypted vault for storing the user's Gemini / Vertex API key (AQ. or AIza...)
+ * using Android Keystore (AES-256-GCM). Never stores placeholder defaults.
  */
 class ApiKeyStore(context: Context) {
 
@@ -16,14 +17,19 @@ class ApiKeyStore(context: Context) {
     private val prefs: SharedPreferences by lazy { createEncryptedPrefs() }
 
     fun getApiKey(): String? {
-        return prefs.getString(KEY_GEMINI_API, null)?.takeIf { it.isNotBlank() }
+        val raw = prefs.getString(KEY_GEMINI_API, null)?.trim()
+        if (raw.isNullOrEmpty() || isPlaceholderOrCorrupt(raw)) {
+            if (!raw.isNullOrEmpty()) clearApiKey()
+            return null
+        }
+        return raw
     }
 
     fun hasApiKey(): Boolean = !getApiKey().isNullOrBlank()
 
     fun saveApiKey(apiKey: String) {
         val cleaned = apiKey.trim()
-        if (cleaned.isEmpty()) {
+        if (cleaned.isEmpty() || isPlaceholderOrCorrupt(cleaned)) {
             clearApiKey()
         } else {
             prefs.edit().putString(KEY_GEMINI_API, cleaned).apply()
@@ -41,6 +47,16 @@ class ApiKeyStore(context: Context) {
 
     fun saveLanguage(language: AppLanguage) {
         prefs.edit().putString(KEY_APP_LANGUAGE, language.tag).apply()
+    }
+
+    private fun isPlaceholderOrCorrupt(value: String): Boolean {
+        val lower = value.lowercase()
+        return lower.contains("paste") ||
+            lower.contains("your_api_key") ||
+            lower.contains("placeholder") ||
+            value.contains("••") ||
+            value.contains('\n') ||
+            value.contains('\r')
     }
 
     private fun createEncryptedPrefs(): SharedPreferences {

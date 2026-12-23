@@ -23,6 +23,7 @@ import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.MovieCreation
+import androidx.compose.material.icons.rounded.PlayCircleOutline
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -45,6 +46,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.chromapro.studio.R
+import com.chromapro.studio.model.AspectRatioOption
 import com.chromapro.studio.model.ExportConfig
 import com.chromapro.studio.model.ExportPresetId
 import com.chromapro.studio.model.ExportUiState
@@ -57,9 +59,13 @@ import com.chromapro.studio.ui.theme.ChromaColors
 fun ExportBottomSheet(
     exportConfig: ExportConfig,
     exportState: ExportUiState,
+    aspectRatio: AspectRatioOption,
+    sourceWidth: Int,
+    sourceHeight: Int,
     durationMs: Long,
     onSelectPreset: (ExportPresetId) -> Unit,
     onUpdateCustom: (TargetResolution?, Float?, VideoCodec?) -> Unit,
+    onPreviewExport: () -> Unit,
     onStartExport: () -> Unit,
     onCancelExport: () -> Unit,
     onShareVideo: (Uri) -> Unit,
@@ -334,16 +340,49 @@ fun ExportBottomSheet(
                         }
                     }
 
+                    // Active output dimensions & estimated file size summary
+                    val resolvedDims = exportConfig.resolveTargetDimensions(sourceWidth, sourceHeight, aspectRatio)
+                    val outW = resolvedDims?.first ?: sourceWidth
+                    val outH = resolvedDims?.second ?: sourceHeight
                     val estimatedBytes = exportConfig.estimateOutputSizeBytes(durationMs)
-                    if (estimatedBytes > 0L) {
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                         Text(
-                            text = stringResource(
-                                R.string.export_estimated_size,
-                                ExportConfig.formatBytes(estimatedBytes)
-                            ),
+                            text = stringResource(R.string.framing_output_dims, outW, outH) + " (${aspectRatio.shortLabel})",
                             style = MaterialTheme.typography.labelSmall,
-                            color = ChromaColors.AmberAccent
+                            color = ChromaColors.CyanAccent
                         )
+                        if (estimatedBytes > 0L) {
+                            Text(
+                                text = stringResource(
+                                    R.string.export_estimated_size,
+                                    ExportConfig.formatBytes(estimatedBytes)
+                                ),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = ChromaColors.AmberAccent
+                            )
+                        }
+                    }
+
+                    // Preview Export button before committing to hardware encode
+                    OutlinedButton(
+                        onClick = onPreviewExport,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(46.dp),
+                        shape = RoundedCornerShape(14.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.PlayCircleOutline,
+                            contentDescription = null,
+                            modifier = Modifier.size(19.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(text = stringResource(R.string.action_preview_export))
                     }
 
                     Button(

@@ -9,7 +9,7 @@ data class GeminiGenerateContentRequest(
     @SerialName("system_instruction")
     val systemInstruction: GeminiContent? = null,
     val contents: List<GeminiContent>,
-    val generationConfig: GeminiGenerationConfig
+    val generationConfig: GeminiGenerationConfig? = null
 )
 
 @Serializable
@@ -35,8 +35,9 @@ data class GeminiInlineData(
 @Serializable
 data class GeminiGenerationConfig(
     val temperature: Float = 0.2f,
-    val responseMimeType: String = "application/json",
-    val responseSchema: JsonElement
+    val maxOutputTokens: Int? = null,
+    val responseMimeType: String? = null,
+    val responseSchema: JsonElement? = null
 )
 
 @Serializable
@@ -56,4 +57,11 @@ data class GeminiApiError(
     val code: Int? = null,
     val message: String? = null,
     val status: String? = null
+)
+
+data class ApiKeyTestResult(
+    val success: Boolean,
+    val httpCode: Int?,
+    val endpointLabel: String,
+    val message: String
 )

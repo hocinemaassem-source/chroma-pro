@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -17,7 +18,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -25,9 +28,12 @@ import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.chromapro.studio.R
+import com.chromapro.studio.model.ExposureZone
 import com.chromapro.studio.model.HistogramStats
+import com.chromapro.studio.model.LiveLumaReading
 import com.chromapro.studio.model.VideoMetadata
 import com.chromapro.studio.ui.theme.ChromaColors
+import java.util.Locale
 import kotlin.math.roundToInt
 
 @Composable
@@ -72,8 +78,109 @@ fun StudioBadge(
         Text(
             text = text,
             style = MaterialTheme.typography.labelSmall,
-            color = accent
+            color = accent,
+            maxLines = 1
         )
+    }
+}
+
+/**
+ * Lightweight real-time Luma & Exposure Meter bar displayed directly on the preview workspace.
+ */
+@Composable
+fun LiveLumaExposureMeter(
+    reading: LiveLumaReading,
+    modifier: Modifier = Modifier
+) {
+    val (zoneText, zoneColor) = when (reading.zone) {
+        ExposureZone.UNDEREXPOSED -> stringResource(R.string.meter_underexposed) to ChromaColors.AmberAccent
+        ExposureZone.BALANCED -> stringResource(R.string.meter_balanced) to ChromaColors.EmeraldAccent
+        ExposureZone.HOT_HIGHLIGHTS -> stringResource(R.string.meter_hot) to ChromaColors.RoseAccent
+    }
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(ChromaColors.SurfaceCard)
+            .border(1.dp, ChromaColors.BorderSubtle, RoundedCornerShape(10.dp))
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = stringResource(R.string.meter_title),
+                style = MaterialTheme.typography.labelSmall,
+                color = ChromaColors.TextSecondary
+            )
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = String.format(
+                        Locale.US,
+                        "IRE %d  |  %+.2f EV",
+                        (reading.effectiveLuma * 100f).roundToInt(),
+                        reading.estimatedEvShift
+                    ),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = ChromaColors.TextPrimary
+                )
+                Text(
+                    text = zoneText,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = zoneColor
+                )
+            }
+        }
+
+        Canvas(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(10.dp)
+        ) {
+            val barH = 6.dp.toPx()
+            val barTop = (size.height - barH) / 2f
+
+            // Luminance zone track (crushed shadows -> balanced midtones -> hot highlights)
+            drawRoundRect(
+                brush = Brush.horizontalGradient(
+                    colors = listOf(
+                        Color(0xFF1E293B),
+                        ChromaColors.CyanAccent.copy(alpha = 0.55f),
+                        ChromaColors.EmeraldAccent.copy(alpha = 0.70f),
+                        ChromaColors.AmberAccent.copy(alpha = 0.75f),
+                        ChromaColors.RoseAccent.copy(alpha = 0.85f)
+                    )
+                ),
+                topLeft = Offset(0f, barTop),
+                size = Size(size.width, barH),
+                cornerRadius = CornerRadius(barH / 2f, barH / 2f)
+            )
+
+            // Center 50% balanced tick
+            val midX = size.width * 0.5f
+            drawLine(
+                color = Color.White.copy(alpha = 0.45f),
+                start = Offset(midX, 0f),
+                end = Offset(midX, size.height),
+                strokeWidth = 1.dp.toPx()
+            )
+
+            // Live graded luma needle
+            val needleX = (reading.effectiveLuma.coerceIn(0.02f, 0.98f)) * size.width
+            drawRoundRect(
+                color = zoneColor,
+                topLeft = Offset(needleX - 2.5.dp.toPx(), 0f),
+                size = Size(5.dp.toPx(), size.height),
+                cornerRadius = CornerRadius(2.5.dp.toPx(), 2.5.dp.toPx())
+            )
+        }
     }
 }
 
@@ -98,7 +205,6 @@ fun LumaHistogramScope(
             val bins = stats.lumaHistogram
             if (bins.isEmpty()) return@Canvas
 
-            // Downsample 256 bins into 64 clean scope columns
             val cols = 64
             val grouped = FloatArray(cols)
             var peak = 1f
@@ -112,7 +218,6 @@ fun LumaHistogramScope(
                 if (sum > peak) peak = sum
             }
 
-            // Subtle reference gridlines (25%, 50%, 75%)
             val gridColor = ChromaColors.BorderSubtle.copy(alpha = 0.45f)
             for (g in 1..3) {
                 val x = size.width * (g / 4f)
