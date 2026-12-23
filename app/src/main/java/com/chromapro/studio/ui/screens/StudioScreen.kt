@@ -118,7 +118,8 @@ fun StudioScreen(
     onClearApiKey: () -> Unit,
     onTestApiKey: (String) -> Unit,
     onSelectLanguage: (AppLanguage) -> Unit,
-    onDismissError: () -> Unit
+    onDismissError: () -> Unit,
+    onClearLastCrashLog: () -> Unit
 ) {
     val liveLumaReading = remember(
         state.analysisResult,
@@ -426,6 +427,75 @@ fun StudioScreen(
             dismissButton = {
                 TextButton(onClick = onDismissExportErrorDialog) {
                     Text(text = stringResource(R.string.action_close))
+                }
+            }
+        )
+    }
+
+    // Global Crash Catcher (Black Box) AlertDialog shown automatically on next launch
+    if (!state.lastCrashLog.isNullOrBlank()) {
+        val clipboardManager = LocalClipboardManager.current
+        var copiedCrash by remember(state.lastCrashLog) { mutableStateOf(false) }
+
+        AlertDialog(
+            onDismissRequest = { /* Keep visible until user copies or clears */ },
+            containerColor = ChromaColors.SurfaceDark,
+            titleContentColor = ChromaColors.AmberAccent,
+            textContentColor = ChromaColors.TextPrimary,
+            title = {
+                Text(
+                    text = stringResource(R.string.crash_dialog_title),
+                    style = MaterialTheme.typography.titleMedium
+                )
+            },
+            text = {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(260.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(ChromaColors.Obsidian)
+                        .border(1.dp, ChromaColors.AmberAccent.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
+                        .verticalScroll(rememberScrollState())
+                        .padding(10.dp)
+                ) {
+                    SelectionContainer {
+                        Text(
+                            text = state.lastCrashLog,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = ChromaColors.TextPrimary
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        clipboardManager.setText(AnnotatedString(state.lastCrashLog))
+                        copiedCrash = true
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = ChromaColors.CyanAccent,
+                        contentColor = ChromaColors.Obsidian
+                    )
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.ContentCopy,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = stringResource(if (copiedCrash) R.string.action_copied else R.string.action_copy_error)
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = onClearLastCrashLog) {
+                    Text(
+                        text = stringResource(R.string.action_clear),
+                        color = ChromaColors.RoseAccent
+                    )
                 }
             }
         )

@@ -10,7 +10,9 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.net.Uri
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
@@ -42,32 +44,51 @@ data class ExportJobRequest(
 )
 
 /**
- * Shared coordinator bridging ExportForegroundService progress and StudioViewModel.
+ * Shared coordinator bridging ExportForegroundService and StudioViewModel.
+ *
+ * Includes automatic direct-fallback execution on Dispatchers.Main whenever Android 14–17 / ColorOS
+ * blocks Foreground Service startup (SecurityException / ForegroundServiceStartNotAllowedException).
  */
 object ExportCoordinator {
     private val _state = MutableStateFlow<ExportUiState>(ExportUiState.Idle)
     val state: StateFlow<ExportUiState> = _state.asStateFlow()
 
     internal val pendingRequest = AtomicReference<ExportJobRequest?>(null)
+    private val fallbackCallbackRef = AtomicReference<((ExportJobRequest) -> Unit)?>(null)
+    private val mainHandler = Handler(Looper.getMainLooper())
 
-    fun start(context: Context, request: ExportJobRequest) {
+    fun start(
+        context: Context,
+        request: ExportJobRequest,
+        onDirectMainFallback: (ExportJobRequest) -> Unit
+    ) {
         pendingRequest.set(request)
+        fallbackCallbackRef.set(onDirectMainFallback)
         _state.value = ExportUiState.Running(0)
+
         val intent = Intent(context, ExportForegroundService::class.java).apply {
             action = ExportForegroundService.ACTION_START_EXPORT
         }
         try {
             ContextCompat.startForegroundService(context, intent)
-        } catch (t: Throwable) {
-            pendingRequest.set(null)
-            _state.value = ExportUiState.Failed(
-                message = t.localizedMessage ?: "Could not start export service",
-                technicalDetails = "${t.javaClass.simpleName}: ${t.message}"
-            )
+        } catch (_: Throwable) {
+            // SecurityException / ForegroundServiceStartNotAllowedException / OEM restriction:
+            // Never crash — immediately fall back to running Media3 Transformer on Dispatchers.Main
+            triggerDirectFallback(request)
+        }
+    }
+
+    internal fun triggerDirectFallback(request: ExportJobRequest) {
+        pendingRequest.set(null)
+        val callback = fallbackCallbackRef.getAndSet(null)
+        if (callback != null) {
+            mainHandler.post { callback(request) }
         }
     }
 
     fun cancel(context: Context) {
+        pendingRequest.set(null)
+        fallbackCallbackRef.set(null)
         val intent = Intent(context, ExportForegroundService::class.java).apply {
             action = ExportForegroundService.ACTION_CANCEL_EXPORT
         }
@@ -76,21 +97,30 @@ object ExportCoordinator {
     }
 
     fun resetToIdle() {
+        pendingRequest.set(null)
+        fallbackCallbackRef.set(null)
         _state.value = ExportUiState.Idle
     }
 
     internal fun updateState(newState: ExportUiState) {
+        if (newState is ExportUiState.Completed || newState is ExportUiState.Failed || newState is ExportUiState.Idle) {
+            fallbackCallbackRef.set(null)
+        }
         _state.value = newState
     }
 }
 
 /**
- * Foreground Service keeping long Media3 hardware exports alive across ColorOS / Android OEM
- * background killers with a persistent progress notification and cancel action.
+ * Android 14–17 / ColorOS-safe Foreground Service for Media3 hardware exports.
+ *
+ * - Always creates NotificationChannel BEFORE calling ServiceCompat.startForeground
+ * - Uses dedicated monochrome vector icon (R.drawable.ic_stat_export), never adaptive mipmap
+ * - Wraps ServiceCompat.startForeground(..., FOREGROUND_SERVICE_TYPE_DATA_SYNC) in try/catch
+ *   and falls back seamlessly to direct Main-thread export if restricted by the OS
  */
 class ExportForegroundService : Service() {
 
-    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private lateinit var exportManager: VideoExportManager
     private lateinit var notificationManager: NotificationManager
     private var lastNotifiedPercent: Int = -1
@@ -111,18 +141,23 @@ class ExportForegroundService : Service() {
                 return START_NOT_STICKY
             }
             ACTION_START_EXPORT -> {
-                // Must promote to foreground immediately to prevent Android 12+ timeout crash
-                promoteToForeground(buildProgressNotification(progress = 0, indeterminate = true))
-
                 val request = ExportCoordinator.pendingRequest.getAndSet(null)
                 if (request == null) {
-                    ExportCoordinator.updateState(
-                        ExportUiState.Failed(
-                            message = "Missing export parameters",
-                            technicalDetails = "ExportForegroundService received null ExportJobRequest."
-                        )
-                    )
                     finishService()
+                    return START_NOT_STICKY
+                }
+
+                // Step 1: Always guarantee channel exists before building/posting notification
+                ensureNotificationChannel()
+
+                // Step 2: Promote to Foreground inside try/catch with explicit DATA_SYNC type
+                val foregroundStarted = tryStartForegroundSafe(
+                    buildProgressNotification(progress = 0, indeterminate = true)
+                )
+                if (!foregroundStarted) {
+                    // Android 14–17 / ColorOS blocked FGS: seamlessly hand back to ViewModel Main thread
+                    stopSelf()
+                    ExportCoordinator.triggerDirectFallback(request)
                     return START_NOT_STICKY
                 }
 
@@ -140,18 +175,22 @@ class ExportForegroundService : Service() {
                         ExportCoordinator.updateState(ExportUiState.Running(pct))
                         if (pct != lastNotifiedPercent && (pct % 2 == 0 || pct >= 99)) {
                             lastNotifiedPercent = pct
-                            notificationManager.notify(
-                                NOTIFICATION_ID,
-                                buildProgressNotification(progress = pct, indeterminate = false)
-                            )
+                            runCatching {
+                                notificationManager.notify(
+                                    NOTIFICATION_ID,
+                                    buildProgressNotification(progress = pct, indeterminate = false)
+                                )
+                            }
                         }
                     },
                     onSaving = {
                         ExportCoordinator.updateState(ExportUiState.SavingToGallery)
-                        notificationManager.notify(
-                            NOTIFICATION_ID,
-                            buildSavingNotification()
-                        )
+                        runCatching {
+                            notificationManager.notify(
+                                NOTIFICATION_ID,
+                                buildSavingNotification()
+                            )
+                        }
                     },
                     onCompleted = { saved ->
                         ExportCoordinator.updateState(
@@ -178,17 +217,17 @@ class ExportForegroundService : Service() {
         return START_NOT_STICKY
     }
 
-    private fun promoteToForeground(notification: Notification) {
-        val serviceType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
-        } else {
-            0
-        }
-        try {
+    private fun tryStartForegroundSafe(notification: Notification): Boolean {
+        return try {
+            val serviceType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+            } else {
+                0
+            }
             ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, serviceType)
+            true
         } catch (_: Throwable) {
-            // Fallback without type on older or restricted builds
-            startForeground(NOTIFICATION_ID, notification)
+            false
         }
     }
 
@@ -200,15 +239,17 @@ class ExportForegroundService : Service() {
     }
 
     private fun ensureNotificationChannel() {
-        val channel = NotificationChannel(
-            CHANNEL_ID,
-            getString(R.string.export_notif_channel),
-            NotificationManager.IMPORTANCE_LOW
-        ).apply {
-            description = getString(R.string.export_notif_channel_desc)
-            setShowBadge(false)
+        runCatching {
+            val channel = NotificationChannel(
+                CHANNEL_ID,
+                getString(R.string.export_notif_channel),
+                NotificationManager.IMPORTANCE_LOW
+            ).apply {
+                description = getString(R.string.export_notif_channel_desc)
+                setShowBadge(false)
+            }
+            notificationManager.createNotificationChannel(channel)
         }
-        notificationManager.createNotificationChannel(channel)
     }
 
     private fun buildProgressNotification(progress: Int, indeterminate: Boolean): Notification {
@@ -231,7 +272,7 @@ class ExportForegroundService : Service() {
         )
 
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_stat_export)
             .setContentTitle(getString(R.string.app_name))
             .setContentText(getString(R.string.export_in_progress, progress))
             .setOngoing(true)
@@ -244,7 +285,7 @@ class ExportForegroundService : Service() {
 
     private fun buildSavingNotification(): Notification {
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_stat_export)
             .setContentTitle(getString(R.string.app_name))
             .setContentText(getString(R.string.export_saving))
             .setOngoing(true)

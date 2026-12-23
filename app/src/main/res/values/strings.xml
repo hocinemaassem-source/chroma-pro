@@ -126,6 +126,7 @@
     <string name="export_size_summary">Saved as %1$s (%2$s)</string>
     <string name="export_failed">Export failed: %1$s</string>
     <string name="export_error_dialog_title">Export Error Details</string>
+    <string name="crash_dialog_title">Previous Crash Report</string>
     <string name="export_preview_banner">Export Preview Active — Reviewing final grade &amp; framing before saving</string>
     <string name="export_notif_channel">Hardware Video Export</string>
     <string name="export_notif_channel_desc">Shows live GPU encoding progress for CHROMA PRO exports</string>

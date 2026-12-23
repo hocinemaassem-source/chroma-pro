@@ -67,5 +67,6 @@ data class StudioUiState(
     val hasApiKey: Boolean = false,
     val apiKeyEndpointLabel: String = "",
     val appLanguage: AppLanguage = AppLanguage.SYSTEM,
-    val errorBanner: String? = null
+    val errorBanner: String? = null,
+    val lastCrashLog: String? = null
 )

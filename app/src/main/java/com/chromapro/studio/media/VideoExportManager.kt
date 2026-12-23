@@ -27,6 +27,7 @@ import com.chromapro.studio.model.ColorGradingParams
 import com.chromapro.studio.model.ExportConfig
 import com.chromapro.studio.model.VideoMetadata
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import java.io.File
 
@@ -35,11 +36,10 @@ import java.io.File
  * built on Media3 Transformer.
  *
  * Guarantees:
- * - Always renders to a safe app-private temporary MP4 in context.cacheDir/exports/
- * - Safely copies finished MP4 to MediaStore (Movies/ChromaPro) via ContentResolver.openOutputStream
- *   and deletes the temp cache file
- * - Every Media3/EGL/Codec call is wrapped in try/catch + Transformer.Listener.onError
- *   returning rich copyable diagnostic info instead of crashing
+ * - ALWAYS constructs Transformer.Builder and calls transformer.start() on Dispatchers.Main (Main Looper)
+ * - Always renders to a writable temporary MP4 directly inside context.cacheDir
+ * - Copies finished MP4 to MediaStore (Movies/ChromaPro) ONLY inside onCompleted(), then deletes temp file
+ * - Wraps every step in try/catch + Transformer.Listener.onError with full copyable diagnostics
  */
 @OptIn(UnstableApi::class)
 class VideoExportManager(
@@ -66,18 +66,48 @@ class VideoExportManager(
         onCompleted: (SavedVideoResult) -> Unit,
         onError: (userMessage: String, technicalDetails: String) -> Unit
     ) {
-        cancel()
+        // Force Media3 Transformer creation and start() strictly onto the Main Looper
+        scope.launch(Dispatchers.Main) {
+            startExportOnMainThread(
+                scope = scope,
+                sourceUri = sourceUri,
+                metadata = metadata,
+                gradingParams = gradingParams,
+                lutPreset = lutPreset,
+                lutIntensity = lutIntensity,
+                aspectRatio = aspectRatio,
+                exportConfig = exportConfig,
+                onProgress = onProgress,
+                onSaving = onSaving,
+                onCompleted = onCompleted,
+                onError = onError
+            )
+        }
+    }
+
+    private fun startExportOnMainThread(
+        scope: CoroutineScope,
+        sourceUri: Uri,
+        metadata: VideoMetadata,
+        gradingParams: ColorGradingParams,
+        lutPreset: CinematicLutPreset,
+        lutIntensity: Float,
+        aspectRatio: AspectRatioOption,
+        exportConfig: ExportConfig,
+        onProgress: (Int) -> Unit,
+        onSaving: () -> Unit,
+        onCompleted: (SavedVideoResult) -> Unit,
+        onError: (userMessage: String, technicalDetails: String) -> Unit
+    ) {
+        cancelOnMainThread()
 
         val tempFile = try {
-            val exportCacheDir = File(context.cacheDir, "exports").apply {
-                if (!exists() && !mkdirs()) {
-                    throw IllegalStateException("Cannot create cache export directory: $absolutePath")
-                }
-            }
-            File(exportCacheDir, "render_${System.currentTimeMillis()}.mp4")
+            val cacheDir = context.cacheDir
+            if (!cacheDir.exists()) cacheDir.mkdirs()
+            File(cacheDir, "export_${System.currentTimeMillis()}.mp4")
         } catch (t: Throwable) {
             onError(
-                t.localizedMessage ?: "Failed to create temporary export file",
+                t.localizedMessage ?: "Failed to create temporary export file in cacheDir",
                 formatTechnicalDetails("CacheSetup", t, metadata, exportConfig, aspectRatio)
             )
             return
@@ -109,13 +139,6 @@ class VideoExportManager(
                 .setEffects(Effects(/* audioProcessors= */ emptyList(), videoEffects))
                 .build()
 
-            val sequence = EditedMediaItemSequence.Builder(editedMediaItem).build()
-            val compositionBuilder = Composition.Builder(sequence)
-            if (metadata.isHdr) {
-                compositionBuilder.setHdrMode(Composition.HDR_MODE_TONE_MAP_HDR_TO_SDR_USING_OPEN_GL)
-            }
-            val composition = compositionBuilder.build()
-
             val videoEncoderSettings = VideoEncoderSettings.Builder()
                 .setBitrate(exportConfig.videoBitrateBps)
                 .build()
@@ -126,6 +149,7 @@ class VideoExportManager(
                 .build()
 
             val transformer = Transformer.Builder(context)
+                .setLooper(Looper.getMainLooper())
                 .setVideoMimeType(exportConfig.codec.mimeType)
                 .setAudioMimeType(MimeTypes.AUDIO_AAC)
                 .setEncoderFactory(encoderFactory)
@@ -135,7 +159,7 @@ class VideoExportManager(
                         activeTransformer = null
                         onProgress(100)
                         onSaving()
-                        scope.launch {
+                        scope.launch(Dispatchers.Main) {
                             try {
                                 val saved = mediaStoreSaver.saveExportedVideo(
                                     tempMp4File = tempFile,
@@ -181,7 +205,15 @@ class VideoExportManager(
                 .build()
 
             activeTransformer = transformer
-            transformer.start(composition, tempFile.absolutePath)
+            if (metadata.isHdr) {
+                val sequence = EditedMediaItemSequence.Builder(editedMediaItem).build()
+                val composition = Composition.Builder(sequence)
+                    .setHdrMode(Composition.HDR_MODE_TONE_MAP_HDR_TO_SDR_USING_OPEN_GL)
+                    .build()
+                transformer.start(composition, tempFile.absolutePath)
+            } else {
+                transformer.start(editedMediaItem, tempFile.absolutePath)
+            }
             startProgressPolling(transformer, onProgress)
         } catch (t: Throwable) {
             stopProgressPolling()
@@ -196,6 +228,14 @@ class VideoExportManager(
     }
 
     fun cancel() {
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            cancelOnMainThread()
+        } else {
+            mainHandler.post { cancelOnMainThread() }
+        }
+    }
+
+    private fun cancelOnMainThread() {
         stopProgressPolling()
         runCatching { activeTransformer?.cancel() }
         activeTransformer = null
@@ -214,7 +254,7 @@ class VideoExportManager(
                         onProgress(progressHolder.progress.coerceIn(0, 99))
                     }
                 } catch (_: Throwable) {
-                    // Ignore transient polling errors if transformer just terminated
+                    // Ignore transient polling errors if transformer just finished
                 }
                 mainHandler.postDelayed(this, 160L)
             }
@@ -238,9 +278,9 @@ class VideoExportManager(
         val causeChain = buildString {
             var current: Throwable? = throwable
             var depth = 0
-            while (current != null && depth < 5) {
+            while (current != null && depth < 6) {
                 if (depth > 0) append("\nCaused by: ")
-                append("${current.javaClass.simpleName}: ${current.message ?: "(no message)"}")
+                append("${current.javaClass.name}: ${current.message ?: "(no message)"}")
                 current = current.cause
                 depth++
             }
@@ -249,6 +289,7 @@ class VideoExportManager(
 Stage: $stage
 Source: ${metadata.displayWidth}x${metadata.displayHeight} (${metadata.rotationDegrees}deg, ${metadata.colorTransferName})
 Target: ${config.presetId.name} | ${config.resolution.label} | ${aspectRatio.shortLabel} | ${config.codec.label} @ ${config.videoBitrateMbps} Mbps
+Thread: ${Thread.currentThread().name}
 Error:
 $causeChain
         """.trimIndent()

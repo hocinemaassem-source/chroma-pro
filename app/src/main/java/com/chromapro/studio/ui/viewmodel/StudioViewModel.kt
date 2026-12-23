@@ -18,6 +18,7 @@ import com.chromapro.studio.gl.ChromaColorGlEffect
 import com.chromapro.studio.gl.GradingRenderState
 import com.chromapro.studio.media.ExportCoordinator
 import com.chromapro.studio.media.ExportJobRequest
+import com.chromapro.studio.media.VideoExportManager
 import com.chromapro.studio.media.VideoMetadataAnalyzer
 import com.chromapro.studio.model.AppLanguage
 import com.chromapro.studio.model.AspectRatioOption
@@ -32,9 +33,12 @@ import com.chromapro.studio.model.StudioUiState
 import com.chromapro.studio.model.TargetResolution
 import com.chromapro.studio.model.VideoCodec
 import com.chromapro.studio.security.ApiKeyStore
+import com.chromapro.studio.security.CrashReporter
 import com.chromapro.studio.security.CustomPresetStore
 import com.chromapro.studio.security.CustomUserPreset
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -51,6 +55,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     private val geminiClient = GeminiColoristClient()
     private val metadataAnalyzer = VideoMetadataAnalyzer(application)
     private val hybridColorist = HybridColoristEngine(application, geminiClient)
+    private val directExportManager = VideoExportManager(application)
 
     private val renderStateRef = AtomicReference(GradingRenderState())
     private val liveGlEffect = ChromaColorGlEffect.forLivePreview(renderStateRef)
@@ -66,7 +71,8 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             hasApiKey = !initialKey.isNullOrBlank(),
             apiKeyEndpointLabel = initialKey?.let { GeminiColoristClient.detectEndpointLabel(it) }.orEmpty(),
             appLanguage = apiKeyStore.getLanguage(),
-            customPresets = customPresetStore.loadAll()
+            customPresets = customPresetStore.loadAll(),
+            lastCrashLog = CrashReporter.getLastCrashLog(application)
         )
     )
     val uiState: StateFlow<StudioUiState> = _uiState.asStateFlow()
@@ -417,7 +423,8 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
 
     /**
      * Cleanly releases ExoPlayer's EGL context & hardware decoder BEFORE starting Transformer
-     * inside ExportForegroundService, preventing GPU/codec crashes on ColorOS & Android devices.
+     * inside ExportForegroundService. If Android 14–17 / ColorOS restricts the Foreground Service,
+     * automatically falls back to running Media3 Transformer directly on Dispatchers.Main.
      */
     fun startHardwareExport() {
         val state = _uiState.value
@@ -443,7 +450,6 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             )
         }
 
-        // 2. Launch resilient Foreground Service
         val request = ExportJobRequest(
             sourceUri = sourceUri,
             metadata = metadata,
@@ -453,11 +459,64 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             aspectRatio = state.aspectRatio,
             exportConfig = state.exportConfig
         )
-        ExportCoordinator.start(getApplication(), request)
+
+        // 2. Brief Main-thread breather so Adreno finishes destroying ExoPlayer's EGL context
+        viewModelScope.launch(Dispatchers.Main) {
+            delay(180L)
+            ExportCoordinator.start(
+                context = getApplication(),
+                request = request,
+                onDirectMainFallback = { req -> runDirectMainThreadExport(req) }
+            )
+        }
+    }
+
+    private fun runDirectMainThreadExport(request: ExportJobRequest) {
+        viewModelScope.launch(Dispatchers.Main) {
+            directExportManager.startExport(
+                scope = viewModelScope,
+                sourceUri = request.sourceUri,
+                metadata = request.metadata,
+                gradingParams = request.gradingParams,
+                lutPreset = request.lutPreset,
+                lutIntensity = request.lutIntensity,
+                aspectRatio = request.aspectRatio,
+                exportConfig = request.exportConfig,
+                onProgress = { pct ->
+                    ExportCoordinator.updateState(ExportUiState.Running(pct))
+                },
+                onSaving = {
+                    ExportCoordinator.updateState(ExportUiState.SavingToGallery)
+                },
+                onCompleted = { saved ->
+                    ExportCoordinator.updateState(
+                        ExportUiState.Completed(
+                            savedUri = saved.uri,
+                            fileName = saved.displayName,
+                            fileSizeBytes = saved.sizeBytes
+                        )
+                    )
+                },
+                onError = { userMsg, details ->
+                    ExportCoordinator.updateState(
+                        ExportUiState.Failed(
+                            message = userMsg,
+                            technicalDetails = details
+                        )
+                    )
+                }
+            )
+        }
     }
 
     fun cancelExport() {
+        directExportManager.cancel()
         ExportCoordinator.cancel(getApplication())
+    }
+
+    fun clearLastCrashLog() {
+        CrashReporter.clearLastCrashLog(getApplication())
+        _uiState.update { it.copy(lastCrashLog = null) }
     }
 
     fun openSettings() {
@@ -611,6 +670,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
 
     override fun onCleared() {
         super.onCleared()
+        directExportManager.cancel()
         player.release()
     }
 }

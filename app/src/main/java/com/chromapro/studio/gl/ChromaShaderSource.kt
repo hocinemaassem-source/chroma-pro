@@ -4,25 +4,16 @@ package com.chromapro.studio.gl
  * OpenGL ES 3.0 (#version 300 es) and automatic OpenGL ES 2.0 (#version 100) fallback
  * Vertex & Fragment Shaders for CHROMA PRO.
  *
- * Features executed 100% on the GPU:
- * - 5-tap luma-weighted unsharp mask sharpness
- * - Scene-referred EV exposure + ACES-inspired soft highlight roll-off
- * - Luminance-preserving warmth white balance
- * - Smooth Hermite shadows & highlights recovery
- * - Edge-guarded contrast
- * - Continuous YCbCr/hue skin-tone protected saturation & vibrance
- * - 6 Cinematic LUT-style color transforms with real-time 0–100% intensity blending:
- *     1 = Cinema Teal & Orange
- *     2 = Warm Film
- *     3 = Clean Vlog
- *     4 = Moody Dark
- *     5 = Vibrant HDR
- *     6 = B&W Noir
- * - Live Before/After Split-Screen comparison
+ * Adreno-safe GLSL compliance:
+ * - `precision mediump float;` is ALWAYS declared before any `in`/`out`/`varying`/`uniform`
+ *   declaration in fragment shaders (required by Qualcomm Adreno GLSL ES compilers).
+ * - Full GPU pipeline: sharpening, EV exposure, highlight roll-off, warmth, shadows/highlights,
+ *   contrast, skin-tone protected saturation/vibrance, 6 LUT styles + intensity, and A/B split.
  */
 object ChromaShaderSource {
 
     const val VERTEX_SHADER_GLSL_300: String = """#version 300 es
+precision highp float;
 in vec4 aFramePosition;
 out vec2 vTexSamplingCoord;
 
@@ -32,7 +23,8 @@ void main() {
 }
 """
 
-    const val VERTEX_SHADER_GLSL_100: String = """attribute vec4 aFramePosition;
+    const val VERTEX_SHADER_GLSL_100: String = """precision highp float;
+attribute vec4 aFramePosition;
 varying vec2 vTexSamplingCoord;
 
 void main() {
@@ -42,8 +34,6 @@ void main() {
 """
 
     private fun buildFragmentBody(sampleFn: String, outVar: String): String = """
-precision highp float;
-
 uniform sampler2D uTexSampler;
 uniform vec2 uTexelSize;
 
@@ -134,24 +124,20 @@ vec3 applyCinematicLut(vec3 c, float skinWeight) {
     vec3 outColor = c;
 
     if (uLutStyle == 1) {
-        // 1. Cinema Teal & Orange (cool cyan shadows, warm amber highlights, filmic S-curve)
         outColor = sCurve(outColor, 0.35);
         vec3 tealTint = vec3(-0.08, 0.03, 0.10) * shadowW;
         vec3 orangeTint = vec3(0.11, 0.03, -0.09) * highW;
-        // Keep skin tones natural in highlights
         float skinDamp = (uSkinToneProtect == 1) ? (1.0 - 0.55 * skinWeight) : 1.0;
         outColor = clamp(outColor + tealTint + orangeTint * skinDamp, 0.0, 1.0);
         float l = getLuma(outColor);
         outColor = clamp(mix(vec3(l), outColor, 1.08), 0.0, 1.0);
     } else if (uLutStyle == 2) {
-        // 2. Warm Film (lifted warm blacks, golden midtones, creamy highlight roll-off)
         outColor = outColor * 0.94 + vec3(0.035, 0.025, 0.015);
         outColor *= vec3(1.06, 1.02, 0.91);
         outColor = sCurve(clamp(outColor, 0.0, 1.0), 0.22);
         float l = getLuma(outColor);
         outColor = clamp(mix(vec3(l), outColor, 0.93), 0.0, 1.0);
     } else if (uLutStyle == 3) {
-        // 3. Clean Vlog (open crisp shadows, clean whites, subtle clarity and vibrance)
         outColor = clamp(outColor + 0.08 * shadowW * (1.0 - outColor), 0.0, 1.0);
         outColor = clamp((outColor - 0.5) * 1.06 + 0.5, 0.0, 1.0);
         outColor *= vec3(1.01, 1.01, 1.02);
@@ -159,26 +145,22 @@ vec3 applyCinematicLut(vec3 c, float skinWeight) {
         float boost = (uSkinToneProtect == 1) ? mix(1.12, 1.03, skinWeight) : 1.12;
         outColor = clamp(mix(vec3(l), outColor, boost), 0.0, 1.0);
     } else if (uLutStyle == 4) {
-        // 4. Moody Dark (deep cinematic shadows, cool steel undertone, muted saturation)
         outColor = pow(max(outColor, vec3(0.0)), vec3(1.16));
         outColor = sCurve(outColor, 0.42);
         outColor += vec3(-0.04, 0.00, 0.05) * shadowW;
         float l = getLuma(outColor);
         outColor = clamp(mix(vec3(l), outColor, 0.78), 0.0, 1.0);
     } else if (uLutStyle == 5) {
-        // 5. Vibrant HDR (expanded dynamic punch with highlight shoulder + skin-safe chroma)
         outColor = clamp(outColor + 0.14 * shadowW * (1.0 - outColor) - 0.09 * highW * outColor, 0.0, 1.0);
         outColor = sCurve(outColor, 0.30);
         float l = getLuma(outColor);
         float boost = (uSkinToneProtect == 1) ? mix(1.28, 1.06, skinWeight) : 1.28;
         outColor = clamp(mix(vec3(l), outColor, boost), 0.0, 1.0);
     } else if (uLutStyle == 6) {
-        // 6. B&W Noir (high-contrast silver-gelatin monochrome)
         float mono = dot(outColor, vec3(0.28, 0.62, 0.10));
         vec3 bw = vec3(mono);
         bw = sCurve(bw, 0.68);
         bw = clamp((bw - 0.48) * 1.18 + 0.48, 0.0, 1.0);
-        // Subtle cool silver split in shadows
         outColor = clamp(bw + vec3(-0.01, 0.0, 0.015) * shadowW, 0.0, 1.0);
     }
 
@@ -244,7 +226,6 @@ vec3 gradeColor(vec3 originalRgb, vec2 uv) {
     float finalLuma = getLuma(color);
     color = clamp(mix(vec3(finalLuma), color, finalSat), 0.0, 1.0);
 
-    // Apply cinematic LUT look with intensity blending
     color = applyCinematicLut(color, skinWeight);
 
     return color;
@@ -277,12 +258,14 @@ void main() {
 
     val FRAGMENT_SHADER_GLSL_300: String = buildString {
         appendLine("#version 300 es")
+        appendLine("precision mediump float;")
         appendLine("in vec2 vTexSamplingCoord;")
         appendLine("out vec4 fragColor;")
         append(buildFragmentBody(sampleFn = "texture", outVar = "fragColor"))
     }
 
     val FRAGMENT_SHADER_GLSL_100: String = buildString {
+        appendLine("precision mediump float;")
         appendLine("varying vec2 vTexSamplingCoord;")
         append(buildFragmentBody(sampleFn = "texture2D", outVar = "gl_FragColor"))
     }

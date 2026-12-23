@@ -17,6 +17,10 @@ class ChromaShaderSourceTest {
         assertTrue(fs300.startsWith("#version 300 es"))
         assertTrue(fs300.contains("out vec4 fragColor;"))
 
+        // Qualcomm Adreno strict check: precision mediump float MUST precede in/out/varying/uniform
+        assertTrue(fs300.indexOf("precision mediump float;") in 1 until fs300.indexOf("in vec2 vTexSamplingCoord;"))
+        assertTrue(fs100.indexOf("precision mediump float;") in 0 until fs100.indexOf("varying vec2 vTexSamplingCoord;"))
+
         assertTrue(vs100.contains("attribute vec4 aFramePosition;"))
         assertTrue(fs100.contains("texture2D(uTexSampler"))
         assertTrue(fs100.contains("gl_FragColor"))

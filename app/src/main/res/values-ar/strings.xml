@@ -126,6 +126,7 @@
     <string name="export_size_summary">تم الحفظ باسم %1$s (%2$s)</string>
     <string name="export_failed">فشل التصدير: %1$s</string>
     <string name="export_error_dialog_title">تفاصيل خطأ التصدير</string>
+    <string name="crash_dialog_title">تقرير خطأ سابق (سجل الأعطال)</string>
     <string name="export_preview_banner">وضع المعاينة قبل الحفظ — راجع التلوين والأبعاد مباشرة قبل التصدير</string>
     <string name="export_notif_channel">تصدير الفيديو العتادي</string>
     <string name="export_notif_channel_desc">يعرض تقدم معالجة GPU المباشرة لتصدير فيديوهات كروما برو</string>

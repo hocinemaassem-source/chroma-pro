@@ -78,17 +78,17 @@ class MainActivity : AppCompatActivity() {
                         onSplitPositionChange = viewModel::updateSplitPosition,
                         onHoldOriginalChange = viewModel::setHoldOriginal,
                         onToggleMute = viewModel::toggleMute,
-                        onOpenExport = viewModel::openExportSheet,
+                        onOpenExport = {
+                            requestNotificationPermissionIfNeeded()
+                            viewModel.openExportSheet()
+                        },
                         onEnterExportPreview = viewModel::enterExportPreviewMode,
                         onExitExportPreview = viewModel::exitExportPreviewMode,
                         onDismissExport = viewModel::dismissExportSheet,
                         onDismissExportErrorDialog = viewModel::dismissExportErrorDialog,
                         onSelectExportPreset = viewModel::selectExportPreset,
                         onUpdateCustomExport = viewModel::updateCustomExport,
-                        onStartExport = {
-                            requestNotificationPermissionIfNeeded()
-                            viewModel.startHardwareExport()
-                        },
+                        onStartExport = viewModel::startHardwareExport,
                         onCancelExport = viewModel::cancelExport,
                         onShareVideo = ::shareVideoUri,
                         onOpenVideo = ::openVideoUri,
@@ -101,7 +101,8 @@ class MainActivity : AppCompatActivity() {
                             viewModel.setAppLanguage(lang)
                             applyLocale(lang)
                         },
-                        onDismissError = viewModel::clearErrorBanner
+                        onDismissError = viewModel::clearErrorBanner,
+                        onClearLastCrashLog = viewModel::clearLastCrashLog
                     )
                 }
             }
