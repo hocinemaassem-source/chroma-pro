@@ -3,6 +3,7 @@ package com.chromapro.studio.ai
 import android.util.Base64
 import com.chromapro.studio.model.ColorGradingParams
 import com.chromapro.studio.model.VideoAnalysisResult
+import com.chromapro.studio.security.ApiKeyStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -15,17 +16,15 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import retrofit2.Retrofit
 import retrofit2.converter.kotlinx.serialization.asConverterFactory
-import java.net.URLEncoder
-import java.nio.charset.StandardCharsets
 import java.util.concurrent.TimeUnit
 
 /**
- * Gemini 2.5 Flash Colorist Client using strict Structured JSON Output.
- * Automatically routes:
- * - AQ.* keys  -> Vertex AI Express Mode (aiplatform.googleapis.com)
- * - Other keys -> Google AI Studio (generativelanguage.googleapis.com)
+ * Google AI Studio Gemini Client using `x-goog-api-key` HTTP header authentication
+ * for ALL keys (`AQ.` and `AIza...`).
  *
- * Sends ONLY compressed local keyframes (< 100 KB each) + technical metadata.
+ * - Never appends `?key=` to URLs
+ * - Never routes to Vertex AI (`aiplatform.googleapis.com`)
+ * - Sends ONLY compressed local keyframes (< 100 KB each) + technical metadata
  */
 class GeminiColoristClient(
     private val service: GeminiApiService = createDefaultService()
@@ -36,10 +35,8 @@ class GeminiColoristClient(
         analysis: VideoAnalysisResult,
         isArabic: Boolean
     ): ColorGradingParams = withContext(Dispatchers.IO) {
-        val trimmedKey = apiKey.trim()
-        require(trimmedKey.isNotEmpty()) { "Gemini / Vertex API key is empty" }
-
-        val targetUrl = resolveEndpointUrl(trimmedKey)
+        val cleanKey = ApiKeyStore.cleanKeyInput(apiKey)
+        require(cleanKey.isNotEmpty()) { "Google AI Studio API key is empty" }
 
         val parts = mutableListOf<GeminiPart>()
         parts += GeminiPart(text = buildMetadataPrompt(analysis, isArabic))
@@ -71,14 +68,14 @@ class GeminiColoristClient(
             )
         )
 
-        val httpResponse = service.generateContent(targetUrl, request)
+        val httpResponse = service.generateContent(apiKey = cleanKey, request = request)
         if (!httpResponse.isSuccessful) {
             val errDetail = extractErrorMessage(runCatching { httpResponse.errorBody()?.string() }.getOrNull())
             throw IllegalStateException("HTTP ${httpResponse.code()}: ${errDetail ?: httpResponse.message()}")
         }
 
         val body = httpResponse.body()
-            ?: throw IllegalStateException("Empty response body from Gemini")
+            ?: throw IllegalStateException("Empty response body from Google AI Studio")
 
         if (body.error != null) {
             throw IllegalStateException("API error ${body.error.code ?: ""}: ${body.error.message ?: body.error.status}")
@@ -96,77 +93,105 @@ class GeminiColoristClient(
     }
 
     /**
-     * Sends a minimal ping request to validate the user's API key (AQ. or AIza...) and
-     * returns the exact HTTP status and server message.
+     * Tests any Google AI Studio key (`AQ.` or `AIza...`) strictly via `x-goog-api-key` header:
+     * 1. POST https://generativelanguage.googleapis.com/v1beta/interactions with {"model":"gemini-4-hydrogen","input":"ok"}
+     * 2. Fallback to POST https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent
      */
     suspend fun testApiKey(apiKey: String): ApiKeyTestResult = withContext(Dispatchers.IO) {
-        val trimmedKey = apiKey.trim()
-        val endpointLabel = detectEndpointLabel(trimmedKey)
-        if (trimmedKey.isEmpty()) {
+        val cleanKey = ApiKeyStore.cleanKeyInput(apiKey)
+        if (cleanKey.isEmpty()) {
             return@withContext ApiKeyTestResult(
                 success = false,
                 httpCode = null,
-                endpointLabel = endpointLabel,
+                endpointLabel = ENDPOINT_LABEL,
                 message = "API key is empty"
             )
         }
 
-        val targetUrl = resolveEndpointUrl(trimmedKey)
-        val pingRequest = GeminiGenerateContentRequest(
-            contents = listOf(
-                GeminiContent(
-                    role = "user",
-                    parts = listOf(GeminiPart(text = "Reply with OK."))
-                )
-            ),
-            generationConfig = GeminiGenerationConfig(
-                temperature = 0.0f,
-                maxOutputTokens = 8
-            )
-        )
-
         try {
-            val response = service.generateContent(targetUrl, pingRequest)
-            val code = response.code()
-            if (response.isSuccessful) {
-                val reply = response.body()
+            // 1. Primary ping: v1beta/interactions with x-goog-api-key header
+            val interactionResp = service.pingInteraction(
+                apiKey = cleanKey,
+                request = GeminiInteractionRequest(
+                    model = INTERACTIONS_TEST_MODEL,
+                    input = "ok"
+                )
+            )
+            if (interactionResp.isSuccessful) {
+                interactionResp.body()?.close()
+                return@withContext ApiKeyTestResult(
+                    success = true,
+                    httpCode = interactionResp.code(),
+                    endpointLabel = ENDPOINT_LABEL,
+                    message = "HTTP ${interactionResp.code()} OK (v1beta/interactions)"
+                )
+            }
+            val primaryCode = interactionResp.code()
+            val primaryErr = extractErrorMessage(runCatching { interactionResp.errorBody()?.string() }.getOrNull())
+
+            // 2. Fallback ping: v1beta/models/gemini-2.5-flash:generateContent with x-goog-api-key header
+            val fallbackResp = service.generateContent(
+                apiKey = cleanKey,
+                request = GeminiGenerateContentRequest(
+                    contents = listOf(
+                        GeminiContent(
+                            role = "user",
+                            parts = listOf(GeminiPart(text = "ok"))
+                        )
+                    ),
+                    generationConfig = GeminiGenerationConfig(
+                        temperature = 0.0f,
+                        maxOutputTokens = 8
+                    )
+                )
+            )
+            val fallbackCode = fallbackResp.code()
+            if (fallbackResp.isSuccessful) {
+                val reply = fallbackResp.body()
                     ?.candidates?.firstOrNull()
                     ?.content?.parts?.firstOrNull()?.text
                     ?.trim()
                     ?.take(40)
                     .orEmpty()
-                ApiKeyTestResult(
+                return@withContext ApiKeyTestResult(
                     success = true,
-                    httpCode = code,
-                    endpointLabel = endpointLabel,
-                    message = if (reply.isNotEmpty()) "HTTP $code OK ($reply)" else "HTTP $code OK"
-                )
-            } else {
-                val rawErr = runCatching { response.errorBody()?.string() }.getOrNull()
-                val detail = extractErrorMessage(rawErr) ?: response.message().ifBlank { "Request rejected" }
-                ApiKeyTestResult(
-                    success = false,
-                    httpCode = code,
-                    endpointLabel = endpointLabel,
-                    message = "HTTP $code: $detail"
+                    httpCode = fallbackCode,
+                    endpointLabel = ENDPOINT_LABEL,
+                    message = if (reply.isNotEmpty()) {
+                        "HTTP $fallbackCode OK (gemini-2.5-flash: $reply)"
+                    } else {
+                        "HTTP $fallbackCode OK (gemini-2.5-flash)"
+                    }
                 )
             }
+
+            val fallbackErr = extractErrorMessage(runCatching { fallbackResp.errorBody()?.string() }.getOrNull())
+                ?: fallbackResp.message().ifBlank { "Request rejected" }
+
+            ApiKeyTestResult(
+                success = false,
+                httpCode = fallbackCode,
+                endpointLabel = ENDPOINT_LABEL,
+                message = "HTTP $fallbackCode: $fallbackErr" +
+                    if (primaryErr != null && primaryCode != fallbackCode) " (interactions HTTP $primaryCode)" else ""
+            )
         } catch (t: Throwable) {
             ApiKeyTestResult(
                 success = false,
                 httpCode = null,
-                endpointLabel = endpointLabel,
+                endpointLabel = ENDPOINT_LABEL,
                 message = t.localizedMessage ?: t.javaClass.simpleName
             )
         }
     }
 
     companion object {
-        private const val AI_STUDIO_BASE_URL = "https://generativelanguage.googleapis.com/"
-        const val VERTEX_EXPRESS_ENDPOINT =
-            "https://aiplatform.googleapis.com/v1/publishers/google/models/gemini-2.5-flash:generateContent"
-        const val AI_STUDIO_ENDPOINT =
+        const val AI_STUDIO_BASE_URL = "https://generativelanguage.googleapis.com/"
+        const val INTERACTIONS_ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/interactions"
+        const val GENERATE_CONTENT_ENDPOINT =
             "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent"
+        const val INTERACTIONS_TEST_MODEL = "gemini-4-hydrogen"
+        const val ENDPOINT_LABEL = "Google AI Studio (Header Auth)"
 
         val json: Json = Json {
             ignoreUnknownKeys = true
@@ -175,19 +200,7 @@ class GeminiColoristClient(
             explicitNulls = false
         }
 
-        fun isVertexExpressKey(apiKey: String): Boolean {
-            return apiKey.trim().startsWith("AQ.")
-        }
-
-        fun detectEndpointLabel(apiKey: String): String {
-            return if (isVertexExpressKey(apiKey)) "Vertex AI Express" else "Google AI Studio"
-        }
-
-        fun resolveEndpointUrl(apiKey: String): String {
-            val encodedKey = URLEncoder.encode(apiKey.trim(), StandardCharsets.UTF_8.name())
-            val base = if (isVertexExpressKey(apiKey)) VERTEX_EXPRESS_ENDPOINT else AI_STUDIO_ENDPOINT
-            return "$base?key=$encodedKey"
-        }
+        fun detectEndpointLabel(@Suppress("UNUSED_PARAMETER") apiKey: String): String = ENDPOINT_LABEL
 
         fun extractErrorMessage(rawErrorBody: String?): String? {
             if (rawErrorBody.isNullOrBlank()) return null

@@ -1,24 +1,36 @@
 package com.chromapro.studio
 
+import com.chromapro.studio.ai.GeminiApiService
+import com.chromapro.studio.ai.GeminiCandidate
 import com.chromapro.studio.ai.GeminiColoristClient
+import com.chromapro.studio.ai.GeminiContent
+import com.chromapro.studio.ai.GeminiGenerateContentRequest
+import com.chromapro.studio.ai.GeminiGenerateContentResponse
+import com.chromapro.studio.ai.GeminiInteractionRequest
+import com.chromapro.studio.ai.GeminiPart
 import com.chromapro.studio.media.VideoMetadataAnalyzer
 import com.chromapro.studio.security.ApiKeyStore
+import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.ResponseBody
+import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import retrofit2.Response
 
 class GeminiSchemaAndParsingTest {
 
     @Test
     fun cleansClipboardNewlinesAndMasksAqOrArbitraryKeys() {
-        val pastedWithNewlines = "  AQ.Ab8RN6\nSampleVertex\r\nKey123  "
+        val pastedWithNewlines = "  AQ.Ab8RN6\nSampleKey\r\n1234  "
         val cleaned = ApiKeyStore.cleanKeyInput(pastedWithNewlines)
-        assertEquals("AQ.Ab8RN6SampleVertexKey123", cleaned)
-        assertEquals("AQ.Ab8••••••y123", ApiKeyStore.maskKey(cleaned))
+        assertEquals("AQ.Ab8RN6SampleKey1234", cleaned)
+        assertEquals("AQ.Ab8••••••1234", ApiKeyStore.maskKey(cleaned))
 
         val arbitrary = ApiKeyStore.cleanKeyInput("custom_token_9999")
         assertEquals("custom_token_9999", arbitrary)
@@ -26,23 +38,63 @@ class GeminiSchemaAndParsingTest {
     }
 
     @Test
-    fun routesAqKeysToVertexAiExpressAndAizaKeysToAiStudio() {
-        val vertexKey = "AQ.Ab8RN6SampleVertexKey123"
-        val aiStudioKey = "AIzaSySampleStudioKey456"
+    fun routesBothAqAndAizaKeysToGoogleAiStudioHeaderAuth() {
+        val aqKey = "AQ.Ab8RN6SampleStudioKey123"
+        val aizaKey = "AIzaSySampleStudioKey456"
 
-        assertTrue(GeminiColoristClient.isVertexExpressKey(vertexKey))
-        assertEquals("Vertex AI Express", GeminiColoristClient.detectEndpointLabel(vertexKey))
-        assertEquals(
-            "https://aiplatform.googleapis.com/v1/publishers/google/models/gemini-2.5-flash:generateContent?key=$vertexKey",
-            GeminiColoristClient.resolveEndpointUrl(vertexKey)
-        )
+        assertEquals("Google AI Studio (Header Auth)", GeminiColoristClient.detectEndpointLabel(aqKey))
+        assertEquals("Google AI Studio (Header Auth)", GeminiColoristClient.detectEndpointLabel(aizaKey))
+        assertTrue(GeminiColoristClient.AI_STUDIO_BASE_URL.startsWith("https://generativelanguage.googleapis.com/"))
+        assertFalse(GeminiColoristClient.INTERACTIONS_ENDPOINT.contains("?key="))
+        assertFalse(GeminiColoristClient.GENERATE_CONTENT_ENDPOINT.contains("?key="))
+        assertFalse(GeminiColoristClient.GENERATE_CONTENT_ENDPOINT.contains("aiplatform.googleapis.com"))
+    }
 
-        assertFalse(GeminiColoristClient.isVertexExpressKey(aiStudioKey))
-        assertEquals("Google AI Studio", GeminiColoristClient.detectEndpointLabel(aiStudioKey))
-        assertEquals(
-            "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=$aiStudioKey",
-            GeminiColoristClient.resolveEndpointUrl(aiStudioKey)
-        )
+    @Test
+    fun testApiKeySendsAqKeyViaHeaderToInteractionsAndFallsBackToGenerateContent() = runTest {
+        var capturedHeaderOnInteractions: String? = null
+        var capturedModelOnInteractions: String? = null
+        var capturedHeaderOnFallback: String? = null
+
+        val fakeService = object : GeminiApiService {
+            override suspend fun pingInteraction(
+                apiKey: String,
+                request: GeminiInteractionRequest
+            ): Response<ResponseBody> {
+                capturedHeaderOnInteractions = apiKey
+                capturedModelOnInteractions = request.model
+                return Response.error(
+                    404,
+                    """{"error":{"code":404,"message":"model not found"}}""".toResponseBody("application/json".toMediaType())
+                )
+            }
+
+            override suspend fun generateContent(
+                apiKey: String,
+                request: GeminiGenerateContentRequest
+            ): Response<GeminiGenerateContentResponse> {
+                capturedHeaderOnFallback = apiKey
+                return Response.success(
+                    GeminiGenerateContentResponse(
+                        candidates = listOf(
+                            GeminiCandidate(
+                                content = GeminiContent(parts = listOf(GeminiPart(text = "OK")))
+                            )
+                        )
+                    )
+                )
+            }
+        }
+
+        val client = GeminiColoristClient(fakeService)
+        val result = client.testApiKey("  AQ.TestHeaderKey999\n")
+
+        assertTrue(result.success)
+        assertEquals(200, result.httpCode)
+        assertEquals("Google AI Studio (Header Auth)", result.endpointLabel)
+        assertEquals("AQ.TestHeaderKey999", capturedHeaderOnInteractions)
+        assertEquals("gemini-4-hydrogen", capturedModelOnInteractions)
+        assertEquals("AQ.TestHeaderKey999", capturedHeaderOnFallback)
     }
 
     @Test

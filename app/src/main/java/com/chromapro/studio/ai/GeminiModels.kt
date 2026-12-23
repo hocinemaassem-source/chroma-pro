@@ -5,6 +5,12 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
 
 @Serializable
+data class GeminiInteractionRequest(
+    val model: String,
+    val input: String
+)
+
+@Serializable
 data class GeminiGenerateContentRequest(
     @SerialName("system_instruction")
     val systemInstruction: GeminiContent? = null,
