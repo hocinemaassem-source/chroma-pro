@@ -52,18 +52,21 @@ import com.chromapro.studio.R
 import com.chromapro.studio.ai.ApiKeyTestResult
 import com.chromapro.studio.ai.GeminiColoristClient
 import com.chromapro.studio.model.AppLanguage
+import com.chromapro.studio.security.ApiKeyStore
 import com.chromapro.studio.ui.theme.ChromaColors
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SettingsDialog(
     hasApiKey: Boolean,
-    maskedKeyPreview: String,
+    savedKeyMasked: String,
     storedEndpointLabel: String,
+    saveStatusMessage: String?,
+    saveStatusIsError: Boolean,
     isTestingKey: Boolean,
     apiKeyTestResult: ApiKeyTestResult?,
     selectedLanguage: AppLanguage,
-    onSaveApiKey: (String) -> Unit,
+    onSaveApiKey: (String) -> Boolean,
     onClearApiKey: () -> Unit,
     onTestApiKey: (String) -> Unit,
     onSelectLanguage: (AppLanguage) -> Unit,
@@ -72,8 +75,9 @@ fun SettingsDialog(
     var apiKeyInput by remember { mutableStateOf("") }
     var revealKey by remember { mutableStateOf(false) }
 
-    val activePreviewRoute = remember(apiKeyInput) {
-        if (apiKeyInput.isNotBlank()) GeminiColoristClient.detectEndpointLabel(apiKeyInput) else ""
+    val cleanedPreview = remember(apiKeyInput) { ApiKeyStore.cleanKeyInput(apiKeyInput) }
+    val activePreviewRoute = remember(cleanedPreview) {
+        if (cleanedPreview.isNotEmpty()) GeminiColoristClient.detectEndpointLabel(cleanedPreview) else ""
     }
 
     AlertDialog(
@@ -99,15 +103,44 @@ fun SettingsDialog(
                     style = MaterialTheme.typography.labelLarge,
                     color = ChromaColors.CyanAccent
                 )
+
+                // Always-live StateFlow indicator of saved key (e.g. AQ.Ab8••••••xyz)
                 Text(
-                    text = if (hasApiKey) {
-                        "${stringResource(R.string.settings_api_status_set, storedEndpointLabel)} ($maskedKeyPreview)"
+                    text = if (hasApiKey && savedKeyMasked.isNotEmpty()) {
+                        "${stringResource(R.string.settings_api_status_set, storedEndpointLabel)}\n$savedKeyMasked"
                     } else {
                         stringResource(R.string.settings_api_status_missing)
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = if (hasApiKey) ChromaColors.EmeraldAccent else ChromaColors.AmberAccent
                 )
+
+                // Visible Save / Error Status Banner right inside Settings Dialog
+                if (!saveStatusMessage.isNullOrBlank()) {
+                    val bannerColor = if (saveStatusIsError) ChromaColors.RoseAccent else ChromaColors.EmeraldAccent
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(bannerColor.copy(alpha = 0.14f))
+                            .border(1.dp, bannerColor.copy(alpha = 0.5f), RoundedCornerShape(10.dp))
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (saveStatusIsError) Icons.Rounded.ErrorOutline else Icons.Rounded.CheckCircle,
+                            contentDescription = null,
+                            tint = bannerColor,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = saveStatusMessage,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = bannerColor
+                        )
+                    }
+                }
 
                 OutlinedTextField(
                     value = apiKeyInput,
@@ -146,19 +179,21 @@ fun SettingsDialog(
                     )
                 }
 
-                // Save / Clear row
+                // Save / Clear row — accepts ANY non-blank string with zero prefix restriction
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Button(
                         onClick = {
-                            if (apiKeyInput.isNotBlank()) {
-                                onSaveApiKey(apiKeyInput)
-                                apiKeyInput = ""
+                            if (cleanedPreview.isNotEmpty()) {
+                                val savedOk = onSaveApiKey(apiKeyInput)
+                                if (savedOk) {
+                                    apiKeyInput = ""
+                                }
                             }
                         },
-                        enabled = apiKeyInput.isNotBlank(),
+                        enabled = cleanedPreview.isNotEmpty(),
                         modifier = Modifier.weight(1f),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = ChromaColors.CyanAccent,
@@ -184,7 +219,7 @@ fun SettingsDialog(
                 // Real "Test Key" button
                 OutlinedButton(
                     onClick = { onTestApiKey(apiKeyInput) },
-                    enabled = !isTestingKey && (apiKeyInput.isNotBlank() || hasApiKey),
+                    enabled = !isTestingKey && (cleanedPreview.isNotEmpty() || hasApiKey),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     if (isTestingKey) {

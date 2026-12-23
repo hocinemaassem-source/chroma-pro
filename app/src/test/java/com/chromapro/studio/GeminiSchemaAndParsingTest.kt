@@ -2,6 +2,7 @@ package com.chromapro.studio
 
 import com.chromapro.studio.ai.GeminiColoristClient
 import com.chromapro.studio.media.VideoMetadataAnalyzer
+import com.chromapro.studio.security.ApiKeyStore
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -11,6 +12,18 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class GeminiSchemaAndParsingTest {
+
+    @Test
+    fun cleansClipboardNewlinesAndMasksAqOrArbitraryKeys() {
+        val pastedWithNewlines = "  AQ.Ab8RN6\nSampleVertex\r\nKey123  "
+        val cleaned = ApiKeyStore.cleanKeyInput(pastedWithNewlines)
+        assertEquals("AQ.Ab8RN6SampleVertexKey123", cleaned)
+        assertEquals("AQ.Ab8••••••y123", ApiKeyStore.maskKey(cleaned))
+
+        val arbitrary = ApiKeyStore.cleanKeyInput("custom_token_9999")
+        assertEquals("custom_token_9999", arbitrary)
+        assertEquals("custom••••••9999", ApiKeyStore.maskKey(arbitrary))
+    }
 
     @Test
     fun routesAqKeysToVertexAiExpressAndAizaKeysToAiStudio() {

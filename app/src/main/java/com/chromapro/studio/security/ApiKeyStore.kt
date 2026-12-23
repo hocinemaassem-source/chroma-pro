@@ -6,67 +6,138 @@ import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 import com.chromapro.studio.model.AppLanguage
 
+data class ApiKeySaveResult(
+    val success: Boolean,
+    val sanitizedKey: String?,
+    val usedEncryptedVault: Boolean,
+    val errorMessage: String? = null
+)
+
 /**
- * Local encrypted vault for storing the user's Gemini / Vertex API key (AQ. or AIza...)
- * using Android Keystore (AES-256-GCM). Never stores placeholder defaults.
+ * Local API key vault accepting ANY non-blank key (AQ., AIza..., etc.) with zero prefix restrictions.
+ *
+ * - Strips accidental clipboard whitespace/newlines cleanly
+ * - Writes synchronously via commit() to EncryptedSharedPreferences (AES-256-GCM)
+ * - Automatically falls back to MODE_PRIVATE SharedPreferences if Android Keystore throws
+ *   on any device (e.g., OnePlus / ColorOS Keystore issues) so saving NEVER fails silently
  */
 class ApiKeyStore(context: Context) {
 
     private val appContext = context.applicationContext
 
-    private val prefs: SharedPreferences by lazy { createEncryptedPrefs() }
-
-    fun getApiKey(): String? {
-        val raw = prefs.getString(KEY_GEMINI_API, null)?.trim()
-        if (raw.isNullOrEmpty() || isPlaceholderOrCorrupt(raw)) {
-            if (!raw.isNullOrEmpty()) clearApiKey()
-            return null
-        }
-        return raw
+    private val fallbackPrefs: SharedPreferences by lazy {
+        appContext.getSharedPreferences(FALLBACK_PREFS_FILE, Context.MODE_PRIVATE)
     }
 
-    fun hasApiKey(): Boolean = !getApiKey().isNullOrBlank()
+    @Volatile
+    private var cachedEncryptedPrefs: SharedPreferences? = null
 
-    fun saveApiKey(apiKey: String) {
-        val cleaned = apiKey.trim()
-        if (cleaned.isEmpty() || isPlaceholderOrCorrupt(cleaned)) {
-            clearApiKey()
-        } else {
-            prefs.edit().putString(KEY_GEMINI_API, cleaned).apply()
+    private fun getEncryptedPrefsOrNull(): SharedPreferences? {
+        cachedEncryptedPrefs?.let { return it }
+        return try {
+            buildEncryptedPrefs().also { cachedEncryptedPrefs = it }
+        } catch (_: Throwable) {
+            try {
+                appContext.deleteSharedPreferences(ENCRYPTED_PREFS_FILE)
+                buildEncryptedPrefs().also { cachedEncryptedPrefs = it }
+            } catch (_: Throwable) {
+                null
+            }
+        }
+    }
+
+    fun getApiKey(): String? {
+        val fromEncrypted = try {
+            getEncryptedPrefsOrNull()?.getString(KEY_GEMINI_API, null)
+        } catch (_: Throwable) {
+            null
+        }
+        val cleanedEncrypted = cleanKeyInput(fromEncrypted)
+        if (cleanedEncrypted.isNotEmpty()) return cleanedEncrypted
+
+        val fromFallback = try {
+            fallbackPrefs.getString(KEY_GEMINI_API, null)
+        } catch (_: Throwable) {
+            null
+        }
+        val cleanedFallback = cleanKeyInput(fromFallback)
+        return cleanedFallback.ifEmpty { null }
+    }
+
+    fun hasApiKey(): Boolean = !getApiKey().isNullOrEmpty()
+
+    fun saveApiKey(rawApiKey: String): ApiKeySaveResult {
+        val cleaned = cleanKeyInput(rawApiKey)
+        if (cleaned.isEmpty()) {
+            return ApiKeySaveResult(
+                success = false,
+                sanitizedKey = null,
+                usedEncryptedVault = false,
+                errorMessage = "API key cannot be empty"
+            )
+        }
+
+        // 1. Try EncryptedSharedPreferences with synchronous commit()
+        try {
+            val enc = getEncryptedPrefsOrNull()
+            if (enc != null) {
+                val committed = enc.edit().putString(KEY_GEMINI_API, cleaned).commit()
+                if (committed && cleanKeyInput(enc.getString(KEY_GEMINI_API, null)) == cleaned) {
+                    // Remove any stale fallback copy when encrypted vault succeeds
+                    runCatching { fallbackPrefs.edit().remove(KEY_GEMINI_API).commit() }
+                    return ApiKeySaveResult(
+                        success = true,
+                        sanitizedKey = cleaned,
+                        usedEncryptedVault = true
+                    )
+                }
+            }
+        } catch (_: Throwable) {
+            // Fall through to MODE_PRIVATE SharedPreferences fallback
+        }
+
+        // 2. Automatic MODE_PRIVATE SharedPreferences fallback so saving NEVER fails silently
+        return try {
+            val committed = fallbackPrefs.edit().putString(KEY_GEMINI_API, cleaned).commit()
+            if (committed) {
+                ApiKeySaveResult(
+                    success = true,
+                    sanitizedKey = cleaned,
+                    usedEncryptedVault = false
+                )
+            } else {
+                ApiKeySaveResult(
+                    success = false,
+                    sanitizedKey = null,
+                    usedEncryptedVault = false,
+                    errorMessage = "SharedPreferences commit() returned false"
+                )
+            }
+        } catch (t: Throwable) {
+            ApiKeySaveResult(
+                success = false,
+                sanitizedKey = null,
+                usedEncryptedVault = false,
+                errorMessage = "${t.javaClass.simpleName}: ${t.localizedMessage ?: "Storage write error"}"
+            )
         }
     }
 
     fun clearApiKey() {
-        prefs.edit().remove(KEY_GEMINI_API).apply()
+        runCatching { getEncryptedPrefsOrNull()?.edit()?.remove(KEY_GEMINI_API)?.commit() }
+        runCatching { fallbackPrefs.edit().remove(KEY_GEMINI_API).commit() }
     }
 
     fun getLanguage(): AppLanguage {
-        val tag = prefs.getString(KEY_APP_LANGUAGE, AppLanguage.SYSTEM.tag).orEmpty()
+        val tag = runCatching {
+            fallbackPrefs.getString(KEY_APP_LANGUAGE, null)
+                ?: getEncryptedPrefsOrNull()?.getString(KEY_APP_LANGUAGE, null)
+        }.getOrNull().orEmpty()
         return AppLanguage.entries.firstOrNull { it.tag == tag } ?: AppLanguage.SYSTEM
     }
 
     fun saveLanguage(language: AppLanguage) {
-        prefs.edit().putString(KEY_APP_LANGUAGE, language.tag).apply()
-    }
-
-    private fun isPlaceholderOrCorrupt(value: String): Boolean {
-        val lower = value.lowercase()
-        return lower.contains("paste") ||
-            lower.contains("your_api_key") ||
-            lower.contains("placeholder") ||
-            value.contains("••") ||
-            value.contains('\n') ||
-            value.contains('\r')
-    }
-
-    private fun createEncryptedPrefs(): SharedPreferences {
-        return try {
-            buildEncryptedPrefs()
-        } catch (_: Exception) {
-            // Recover gracefully if Android Keystore key was invalidated across OS restore
-            appContext.deleteSharedPreferences(PREFS_FILE)
-            buildEncryptedPrefs()
-        }
+        runCatching { fallbackPrefs.edit().putString(KEY_APP_LANGUAGE, language.tag).commit() }
     }
 
     private fun buildEncryptedPrefs(): SharedPreferences {
@@ -76,7 +147,7 @@ class ApiKeyStore(context: Context) {
 
         return EncryptedSharedPreferences.create(
             appContext,
-            PREFS_FILE,
+            ENCRYPTED_PREFS_FILE,
             masterKey,
             EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
             EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
@@ -84,8 +155,25 @@ class ApiKeyStore(context: Context) {
     }
 
     companion object {
-        private const val PREFS_FILE = "chroma_pro_secure_vault"
+        private const val ENCRYPTED_PREFS_FILE = "chroma_pro_secure_vault"
+        private const val FALLBACK_PREFS_FILE = "chroma_pro_fallback_prefs"
         private const val KEY_GEMINI_API = "gemini_api_key"
         private const val KEY_APP_LANGUAGE = "app_language_tag"
+
+        /**
+         * Removes leading/trailing/embedded whitespace or line breaks from mobile clipboard copies
+         * without enforcing any prefix or regex restrictions.
+         */
+        fun cleanKeyInput(raw: String?): String {
+            if (raw.isNullOrBlank()) return ""
+            return raw.replace(Regex("\\s+"), "")
+        }
+
+        fun maskKey(key: String?): String {
+            val cleaned = cleanKeyInput(key)
+            if (cleaned.isEmpty()) return ""
+            if (cleaned.length <= 8) return "••••••••"
+            return "${cleaned.take(6)}••••••${cleaned.takeLast(4)}"
+        }
     }
 }

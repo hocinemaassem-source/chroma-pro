@@ -137,6 +137,8 @@
     <string name="settings_api_hint">ألصق مفتاح Gemini / Vertex API (AQ... أو AIza...)</string>
     <string name="settings_api_status_set">محفوظ بأمان (AES-256-GCM) • المسار: %1$s</string>
     <string name="settings_api_status_missing">لا يوجد مفتاح — يعمل محرك الهيستوغرام المحلي تلقائياً</string>
+    <string name="settings_api_saved_ok">تم حفظ المفتاح بنجاح ✓</string>
+    <string name="settings_api_cleared">تم مسح المفتاح</string>
     <string name="settings_route_preview">المسار المكتشف: %1$s</string>
     <string name="settings_language_section">لغة الواجهة واتجاه العرض</string>
     <string name="lang_system">لغة النظام</string>

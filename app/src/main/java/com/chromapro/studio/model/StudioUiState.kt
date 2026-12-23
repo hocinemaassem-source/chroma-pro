@@ -65,7 +65,10 @@ data class StudioUiState(
     val isTestingApiKey: Boolean = false,
     val apiKeyTestResult: ApiKeyTestResult? = null,
     val hasApiKey: Boolean = false,
+    val savedKeyMasked: String = "",
     val apiKeyEndpointLabel: String = "",
+    val apiKeySaveMessage: String? = null,
+    val apiKeySaveIsError: Boolean = false,
     val appLanguage: AppLanguage = AppLanguage.SYSTEM,
     val errorBanner: String? = null,
     val lastCrashLog: String? = null

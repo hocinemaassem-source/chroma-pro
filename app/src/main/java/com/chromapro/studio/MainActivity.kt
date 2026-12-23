@@ -61,7 +61,6 @@ class MainActivity : AppCompatActivity() {
                     StudioScreen(
                         state = uiState,
                         player = viewModel.player,
-                        maskedApiKeyPreview = viewModel.getStoredApiKeyMasked(),
                         onPickVideo = { openVideoLauncher.launch(arrayOf("video/*")) },
                         onSelectTab = viewModel::selectTab,
                         onRunAiGrade = { viewModel.runHybridAutoGrade(forceOffline = false) },

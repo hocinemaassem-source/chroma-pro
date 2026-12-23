@@ -137,6 +137,8 @@
     <string name="settings_api_hint">Paste Gemini / Vertex API Key (AQ... or AIza...)</string>
     <string name="settings_api_status_set">Stored securely (AES-256-GCM) • Route: %1$s</string>
     <string name="settings_api_status_missing">No API Key set — Offline Histogram Engine runs automatically</string>
+    <string name="settings_api_saved_ok">API Key saved successfully ✓</string>
+    <string name="settings_api_cleared">API Key cleared</string>
     <string name="settings_route_preview">Detected route: %1$s</string>
     <string name="settings_language_section">Interface Language &amp; Layout Direction</string>
     <string name="lang_system">System Default</string>

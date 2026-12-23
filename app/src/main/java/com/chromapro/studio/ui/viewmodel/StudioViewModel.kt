@@ -69,6 +69,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     private val _uiState = MutableStateFlow(
         StudioUiState(
             hasApiKey = !initialKey.isNullOrBlank(),
+            savedKeyMasked = ApiKeyStore.maskKey(initialKey),
             apiKeyEndpointLabel = initialKey?.let { GeminiColoristClient.detectEndpointLabel(it) }.orEmpty(),
             appLanguage = apiKeyStore.getLanguage(),
             customPresets = customPresetStore.loadAll(),
@@ -520,9 +521,15 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun openSettings() {
+        val currentKey = apiKeyStore.getApiKey()
         _uiState.update {
             it.copy(
                 showSettingsDialog = true,
+                hasApiKey = !currentKey.isNullOrBlank(),
+                savedKeyMasked = ApiKeyStore.maskKey(currentKey),
+                apiKeyEndpointLabel = currentKey?.let { k -> GeminiColoristClient.detectEndpointLabel(k) }.orEmpty(),
+                apiKeySaveMessage = null,
+                apiKeySaveIsError = false,
                 apiKeyTestResult = null
             )
         }
@@ -533,42 +540,68 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         _uiState.update {
             it.copy(
                 showSettingsDialog = false,
-                isTestingApiKey = false
+                isTestingApiKey = false,
+                apiKeySaveMessage = null,
+                apiKeySaveIsError = false
             )
         }
     }
 
-    fun getStoredApiKeyMasked(): String {
-        val key = apiKeyStore.getApiKey() ?: return ""
-        if (key.length <= 8) return "••••••••"
-        return "${key.take(6)}••••••${key.takeLast(4)}"
-    }
-
-    fun saveApiKey(newKey: String) {
-        apiKeyStore.saveApiKey(newKey)
-        val stored = apiKeyStore.getApiKey()
-        _uiState.update {
-            it.copy(
-                hasApiKey = !stored.isNullOrBlank(),
-                apiKeyEndpointLabel = stored?.let { k -> GeminiColoristClient.detectEndpointLabel(k) }.orEmpty(),
-                apiKeyTestResult = null
-            )
+    fun saveApiKey(newKey: String): Boolean {
+        val result = apiKeyStore.saveApiKey(newKey)
+        val app = getApplication<Application>()
+        if (result.success && !result.sanitizedKey.isNullOrEmpty()) {
+            val saved = result.sanitizedKey
+            val okMsg = if (isArabicActive()) {
+                "تم حفظ المفتاح بنجاح ✓"
+            } else {
+                app.getString(com.chromapro.studio.R.string.settings_api_saved_ok)
+            }
+            _uiState.update {
+                it.copy(
+                    hasApiKey = true,
+                    savedKeyMasked = ApiKeyStore.maskKey(saved),
+                    apiKeyEndpointLabel = GeminiColoristClient.detectEndpointLabel(saved),
+                    apiKeySaveMessage = okMsg,
+                    apiKeySaveIsError = false,
+                    apiKeyTestResult = null
+                )
+            }
+            return true
+        } else {
+            val errMsg = result.errorMessage ?: "Failed to save API key"
+            _uiState.update {
+                it.copy(
+                    apiKeySaveMessage = errMsg,
+                    apiKeySaveIsError = true
+                )
+            }
+            return false
         }
     }
 
     fun clearApiKey() {
         apiKeyStore.clearApiKey()
+        val msg = if (isArabicActive()) {
+            "تم مسح المفتاح"
+        } else {
+            getApplication<Application>().getString(com.chromapro.studio.R.string.settings_api_cleared)
+        }
         _uiState.update {
             it.copy(
                 hasApiKey = false,
+                savedKeyMasked = "",
                 apiKeyEndpointLabel = "",
+                apiKeySaveMessage = msg,
+                apiKeySaveIsError = false,
                 apiKeyTestResult = null
             )
         }
     }
 
     fun testApiKey(candidateInput: String) {
-        val keyToTest = candidateInput.trim().ifEmpty { apiKeyStore.getApiKey().orEmpty() }
+        val cleanedInput = ApiKeyStore.cleanKeyInput(candidateInput)
+        val keyToTest = cleanedInput.ifEmpty { apiKeyStore.getApiKey().orEmpty() }
         testKeyJob?.cancel()
         _uiState.update { it.copy(isTestingApiKey = true, apiKeyTestResult = null) }
         testKeyJob = viewModelScope.launch {

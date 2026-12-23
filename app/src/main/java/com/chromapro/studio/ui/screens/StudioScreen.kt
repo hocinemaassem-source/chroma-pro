@@ -84,7 +84,6 @@ import com.chromapro.studio.ui.theme.ChromaColors
 fun StudioScreen(
     state: StudioUiState,
     player: ExoPlayer,
-    maskedApiKeyPreview: String,
     onPickVideo: () -> Unit,
     onSelectTab: (StudioTab) -> Unit,
     onRunAiGrade: () -> Unit,
@@ -114,7 +113,7 @@ fun StudioScreen(
     onOpenVideo: (Uri) -> Unit,
     onOpenSettings: () -> Unit,
     onDismissSettings: () -> Unit,
-    onSaveApiKey: (String) -> Unit,
+    onSaveApiKey: (String) -> Boolean,
     onClearApiKey: () -> Unit,
     onTestApiKey: (String) -> Unit,
     onSelectLanguage: (AppLanguage) -> Unit,
@@ -355,8 +354,10 @@ fun StudioScreen(
     if (state.showSettingsDialog) {
         SettingsDialog(
             hasApiKey = state.hasApiKey,
-            maskedKeyPreview = maskedApiKeyPreview,
+            savedKeyMasked = state.savedKeyMasked,
             storedEndpointLabel = state.apiKeyEndpointLabel,
+            saveStatusMessage = state.apiKeySaveMessage,
+            saveStatusIsError = state.apiKeySaveIsError,
             isTestingKey = state.isTestingApiKey,
             apiKeyTestResult = state.apiKeyTestResult,
             selectedLanguage = state.appLanguage,
