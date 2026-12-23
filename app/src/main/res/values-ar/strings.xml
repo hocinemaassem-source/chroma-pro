@@ -1,0 +1,103 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">كروما برو</string>
+    <string name="studio_subtitle">استوديو الألوان الهجين بالذكاء الاصطناعي و GPU</string>
+
+    <!-- Top bar & actions -->
+    <string name="action_import_video">استيراد فيديو</string>
+    <string name="action_change_video">تغيير</string>
+    <string name="action_export">تصدير</string>
+    <string name="action_settings">المفتاح واللغة</string>
+    <string name="action_language">اللغة</string>
+    <string name="action_reset">إعادة ضبط</string>
+    <string name="action_ai_grade">تلوين ذكي AI</string>
+    <string name="action_offline_grade">تحسين محلي</string>
+    <string name="action_compare">مقارنة مقسمة</string>
+    <string name="action_hold_original">الأصل</string>
+    <string name="action_play">تشغيل</string>
+    <string name="action_pause">إيقاف مؤقت</string>
+    <string name="action_cancel">إلغاء</string>
+    <string name="action_close">إغلاق</string>
+    <string name="action_save">حفظ</string>
+    <string name="action_clear">مسح</string>
+    <string name="action_share">مشاركة الفيديو</string>
+    <string name="action_open_gallery">فتح</string>
+
+    <!-- Empty state -->
+    <string name="empty_title">الاستوديو جاهز</string>
+    <string name="empty_description">اختر أي فيديو من جهازك لتحليل الإضاءة، وتشغيل تلوين Gemini AI الهجين، ومعاينة فلاتر OpenGL ES 3.0 مباشرة، والضغط العتادي لمنصات التواصل.</string>
+    <string name="empty_privacy_note">خصوصية تامة: يتم إرسال ١ إلى ٣ إطارات مصغّرة فقط (&lt;100KB) إلى Gemini. الفيديو الكامل يبقى ١٠٠٪ على جهازك.</string>
+
+    <!-- Analysis & AI -->
+    <string name="analyzing_video">جارٍ استخراج الإطارات الرئيسية والبيانات التقنية…</string>
+    <string name="grading_gemini">يقوم Gemini 2.5 Flash بتحليل الألوان ولون البشرة…</string>
+    <string name="grading_offline">جارٍ تشغيل محرك التحسين المحلي بالهيستوغرام…</string>
+    <string name="source_gemini">ذكاء Gemini 2.5 Flash</string>
+    <string name="source_offline">محرك الهيستوغرام المحلي (بدون إنترنت)</string>
+    <string name="source_manual">تعديل يدوي احترافي</string>
+    <string name="fallback_notice">التشغيل الاحتياطي المحلي: %1$s</string>
+    <string name="badge_before">قبل</string>
+    <string name="badge_after">بعد</string>
+    <string name="badge_hdr">HDR → SDR آمن</string>
+    <string name="badge_sdr">SDR</string>
+    <string name="luma_label">السطوع %1$d%%</string>
+
+    <!-- Sliders -->
+    <string name="tab_ai">الذكاء الهجين</string>
+    <string name="tab_color">الألوان والإضاءة</string>
+    <string name="tab_detail">التفاصيل والأنماط</string>
+
+    <string name="param_exposure">التعريض</string>
+    <string name="param_contrast">التباين</string>
+    <string name="param_saturation">التشبع</string>
+    <string name="param_vibrance">الحيوية</string>
+    <string name="param_warmth">الدفء</string>
+    <string name="param_highlights">الإضاءات العالية</string>
+    <string name="param_shadows">الظلال</string>
+    <string name="param_sharpness">الحدة</string>
+    <string name="param_skin_protect">حماية لون البشرة</string>
+    <string name="param_skin_protect_desc">يحافظ على درجات البشرة الطبيعية أثناء تعزيز ألوان المشهد</string>
+
+    <!-- Looks -->
+    <string name="look_neutral">طبيعي</string>
+    <string name="look_cinema">سينمائي دافئ</string>
+    <string name="look_vivid">سوشيال زاهي</string>
+    <string name="look_filmic">فيلمي ناعم</string>
+    <string name="look_night">إنقاذ ليلي</string>
+
+    <!-- Export Sheet -->
+    <string name="export_title">التصدير العتادي والضغط الذكي</string>
+    <string name="export_subtitle">معالجة GPU عبر Media3 Transformer • لا يتم المساس بالفيديو الأصلي أبداً</string>
+    <string name="export_preset_master">ماستر احترافي</string>
+    <string name="export_preset_master_desc">الدقة الأصلية • معدل بت عالٍ</string>
+    <string name="export_preset_tiktok">تيك توك / ريلز / شورتس</string>
+    <string name="export_preset_tiktok_desc">1080p • 12 Mbps • H.264</string>
+    <string name="export_preset_youtube">يوتيوب HD</string>
+    <string name="export_preset_youtube_desc">1080p • 16 Mbps • H.264</string>
+    <string name="export_preset_whatsapp">واتساب / تيليجرام</string>
+    <string name="export_preset_whatsapp_desc">720p • 3.5 Mbps • حجم مضغوط ذكي</string>
+    <string name="export_preset_custom">ضغط مخصص</string>
+    <string name="export_preset_custom_desc">اختر الدقة والترميز ومعدل البت</string>
+
+    <string name="export_resolution">الدقة المستهدفة</string>
+    <string name="export_bitrate">معدل البت (%1$.1f Mbps)</string>
+    <string name="export_codec">الترميز العتادي</string>
+    <string name="export_estimated_size">الحجم التقديري: ~%1$s</string>
+    <string name="export_start">بدء التصدير العتادي</string>
+    <string name="export_in_progress">جارٍ المعالجة على GPU/العتاد… %1$d%%</string>
+    <string name="export_saving">جارٍ الحفظ في Movies/ChromaPro…</string>
+    <string name="export_complete">تم حفظ الفيديو في المعرض</string>
+    <string name="export_size_summary">تم الحفظ باسم %1$s (%2$s)</string>
+    <string name="export_failed">فشل التصدير: %1$s</string>
+
+    <!-- Settings Dialog -->
+    <string name="settings_title">إعدادات الاستوديو</string>
+    <string name="settings_api_section">مفتاح Gemini API (خزنة محلية مشفرة)</string>
+    <string name="settings_api_hint">ألصق مفتاح Gemini API (AIza…)</string>
+    <string name="settings_api_status_set">المفتاح محفوظ بأمان عبر تشفير AES-256-GCM</string>
+    <string name="settings_api_status_missing">لا يوجد مفتاح — سيتم استخدام محرك الهيستوغرام المحلي تلقائياً</string>
+    <string name="settings_language_section">لغة الواجهة واتجاه العرض</string>
+    <string name="lang_system">لغة النظام</string>
+    <string name="lang_english">English (LTR)</string>
+    <string name="lang_arabic">العربية (RTL)</string>
+</resources>

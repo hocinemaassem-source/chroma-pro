@@ -1,0 +1,75 @@
+package com.chromapro.studio
+
+import com.chromapro.studio.ai.GeminiColoristClient
+import com.chromapro.studio.media.VideoMetadataAnalyzer
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class GeminiSchemaAndParsingTest {
+
+    @Test
+    fun responseSchemaContainsAllRequiredColoristFields() {
+        val schema = GeminiColoristClient.buildGradingResponseSchema()
+        val required = schema["required"]!!.jsonArray.map { it.jsonPrimitive.content }.toSet()
+        val properties = schema["properties"]!!.jsonObject.keys
+
+        val expected = setOf(
+            "exposure",
+            "contrast",
+            "saturation",
+            "vibrance",
+            "warmth",
+            "highlights",
+            "shadows",
+            "sharpness",
+            "skinToneProtect",
+            "reasoning"
+        )
+
+        assertEquals(expected, required)
+        assertEquals(expected, properties)
+    }
+
+    @Test
+    fun parsesStrictAndMarkdownFencedJsonWithClamping() {
+        val fencedPayload = """
+            ```json
+            {
+              "exposure": 0.35,
+              "contrast": 1.15,
+              "saturation": 1.08,
+              "vibrance": 0.22,
+              "warmth": 0.12,
+              "highlights": -0.25,
+              "shadows": 0.18,
+              "sharpness": 0.15,
+              "skinToneProtect": true,
+              "reasoning": "Balanced skin tones and recovered sky highlights."
+            }
+            ```
+        """.trimIndent()
+
+        val parsed = GeminiColoristClient.parseGradingJson(fencedPayload)
+        assertEquals(0.35f, parsed.exposure, 0.001f)
+        assertEquals(1.15f, parsed.contrast, 0.001f)
+        assertEquals(1.08f, parsed.saturation, 0.001f)
+        assertEquals(0.22f, parsed.vibrance, 0.001f)
+        assertEquals(0.12f, parsed.warmth, 0.001f)
+        assertEquals(-0.25f, parsed.highlights, 0.001f)
+        assertEquals(0.18f, parsed.shadows, 0.001f)
+        assertEquals(0.15f, parsed.sharpness, 0.001f)
+        assertTrue(parsed.skinToneProtect)
+        assertEquals("Balanced skin tones and recovered sky highlights.", parsed.reasoning)
+    }
+
+    @Test
+    fun keyframeSelectionExtractsBetweenOneAndThreeFrames() {
+        assertEquals(1, VideoMetadataAnalyzer.selectKeyframeTimestampsUs(2_000L).size)
+        assertEquals(2, VideoMetadataAnalyzer.selectKeyframeTimestampsUs(5_000L).size)
+        assertEquals(3, VideoMetadataAnalyzer.selectKeyframeTimestampsUs(30_000L).size)
+    }
+}
