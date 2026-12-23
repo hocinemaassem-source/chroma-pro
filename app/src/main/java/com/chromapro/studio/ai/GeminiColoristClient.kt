@@ -19,11 +19,11 @@ import retrofit2.converter.kotlinx.serialization.asConverterFactory
 import java.util.concurrent.TimeUnit
 
 /**
- * Google AI Studio Gemini Client using `x-goog-api-key` HTTP header authentication
- * for ALL keys (`AQ.` and `AIza...`).
+ * Google AI Studio Gemini Client (`gemini-3.5-flash-lite`) using `x-goog-api-key`
+ * HTTP header authentication for ALL keys (`AQ.` and `AIza...`).
  *
+ * - Endpoint: https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent
  * - Never appends `?key=` to URLs
- * - Never routes to Vertex AI (`aiplatform.googleapis.com`)
  * - Sends ONLY compressed local keyframes (< 100 KB each) + technical metadata
  */
 class GeminiColoristClient(
@@ -93,9 +93,8 @@ class GeminiColoristClient(
     }
 
     /**
-     * Tests any Google AI Studio key (`AQ.` or `AIza...`) strictly via `x-goog-api-key` header:
-     * 1. POST https://generativelanguage.googleapis.com/v1beta/interactions with {"model":"gemini-4-hydrogen","input":"ok"}
-     * 2. Fallback to POST https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent
+     * Tests any Google AI Studio key (`AQ.` or `AIza...`) via `x-goog-api-key` header
+     * against https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent
      */
     suspend fun testApiKey(apiKey: String): ApiKeyTestResult = withContext(Dispatchers.IO) {
         val cleanKey = ApiKeyStore.cleanKeyInput(apiKey)
@@ -109,34 +108,13 @@ class GeminiColoristClient(
         }
 
         try {
-            // 1. Primary ping: v1beta/interactions with x-goog-api-key header
-            val interactionResp = service.pingInteraction(
-                apiKey = cleanKey,
-                request = GeminiInteractionRequest(
-                    model = INTERACTIONS_TEST_MODEL,
-                    input = "ok"
-                )
-            )
-            if (interactionResp.isSuccessful) {
-                interactionResp.body()?.close()
-                return@withContext ApiKeyTestResult(
-                    success = true,
-                    httpCode = interactionResp.code(),
-                    endpointLabel = ENDPOINT_LABEL,
-                    message = "HTTP ${interactionResp.code()} OK (v1beta/interactions)"
-                )
-            }
-            val primaryCode = interactionResp.code()
-            val primaryErr = extractErrorMessage(runCatching { interactionResp.errorBody()?.string() }.getOrNull())
-
-            // 2. Fallback ping: v1beta/models/gemini-2.5-flash:generateContent with x-goog-api-key header
-            val fallbackResp = service.generateContent(
+            val response = service.generateContent(
                 apiKey = cleanKey,
                 request = GeminiGenerateContentRequest(
                     contents = listOf(
                         GeminiContent(
                             role = "user",
-                            parts = listOf(GeminiPart(text = "ok"))
+                            parts = listOf(GeminiPart(text = "Reply with OK."))
                         )
                     ),
                     generationConfig = GeminiGenerationConfig(
@@ -145,36 +123,34 @@ class GeminiColoristClient(
                     )
                 )
             )
-            val fallbackCode = fallbackResp.code()
-            if (fallbackResp.isSuccessful) {
-                val reply = fallbackResp.body()
+            val code = response.code()
+            if (response.isSuccessful) {
+                val reply = response.body()
                     ?.candidates?.firstOrNull()
                     ?.content?.parts?.firstOrNull()?.text
                     ?.trim()
                     ?.take(40)
                     .orEmpty()
-                return@withContext ApiKeyTestResult(
+                ApiKeyTestResult(
                     success = true,
-                    httpCode = fallbackCode,
+                    httpCode = code,
                     endpointLabel = ENDPOINT_LABEL,
                     message = if (reply.isNotEmpty()) {
-                        "HTTP $fallbackCode OK (gemini-2.5-flash: $reply)"
+                        "HTTP $code OK ($MODEL_ID: $reply)"
                     } else {
-                        "HTTP $fallbackCode OK (gemini-2.5-flash)"
+                        "HTTP $code OK ($MODEL_ID)"
                     }
                 )
+            } else {
+                val err = extractErrorMessage(runCatching { response.errorBody()?.string() }.getOrNull())
+                    ?: response.message().ifBlank { "Request rejected" }
+                ApiKeyTestResult(
+                    success = false,
+                    httpCode = code,
+                    endpointLabel = ENDPOINT_LABEL,
+                    message = "HTTP $code: $err"
+                )
             }
-
-            val fallbackErr = extractErrorMessage(runCatching { fallbackResp.errorBody()?.string() }.getOrNull())
-                ?: fallbackResp.message().ifBlank { "Request rejected" }
-
-            ApiKeyTestResult(
-                success = false,
-                httpCode = fallbackCode,
-                endpointLabel = ENDPOINT_LABEL,
-                message = "HTTP $fallbackCode: $fallbackErr" +
-                    if (primaryErr != null && primaryCode != fallbackCode) " (interactions HTTP $primaryCode)" else ""
-            )
         } catch (t: Throwable) {
             ApiKeyTestResult(
                 success = false,
@@ -186,11 +162,10 @@ class GeminiColoristClient(
     }
 
     companion object {
+        const val MODEL_ID = "gemini-3.5-flash-lite"
         const val AI_STUDIO_BASE_URL = "https://generativelanguage.googleapis.com/"
-        const val INTERACTIONS_ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/interactions"
         const val GENERATE_CONTENT_ENDPOINT =
-            "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent"
-        const val INTERACTIONS_TEST_MODEL = "gemini-4-hydrogen"
+            "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent"
         const val ENDPOINT_LABEL = "Google AI Studio (Header Auth)"
 
         val json: Json = Json {

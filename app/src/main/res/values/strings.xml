@@ -38,9 +38,9 @@
 
     <!-- Analysis & AI -->
     <string name="analyzing_video">Extracting keyframes &amp; technical metadata…</string>
-    <string name="grading_gemini">Gemini 2.5 Flash analyzing color &amp; skin tones…</string>
+    <string name="grading_gemini">Gemini 3.5 Flash Lite analyzing color &amp; skin tones…</string>
     <string name="grading_offline">Running local histogram auto-enhancement…</string>
-    <string name="source_gemini">Gemini 2.5 Flash AI</string>
+    <string name="source_gemini">Gemini 3.5 Flash Lite AI</string>
     <string name="source_offline">Offline Histogram Engine</string>
     <string name="source_manual">Manual Studio Grade</string>
     <string name="fallback_notice">Fallback active: %1$s</string>

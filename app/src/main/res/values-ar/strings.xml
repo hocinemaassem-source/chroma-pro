@@ -38,9 +38,9 @@
 
     <!-- Analysis & AI -->
     <string name="analyzing_video">جارٍ استخراج الإطارات الرئيسية والبيانات التقنية…</string>
-    <string name="grading_gemini">يقوم Gemini 2.5 Flash بتحليل الألوان ولون البشرة…</string>
+    <string name="grading_gemini">يقوم Gemini 3.5 Flash Lite بتحليل الألوان ولون البشرة…</string>
     <string name="grading_offline">جارٍ تشغيل محرك التحسين المحلي بالهيستوغرام…</string>
-    <string name="source_gemini">ذكاء Gemini 2.5 Flash</string>
+    <string name="source_gemini">ذكاء Gemini 3.5 Flash Lite</string>
     <string name="source_offline">محرك الهيستوغرام المحلي (بدون إنترنت)</string>
     <string name="source_manual">تعديل يدوي احترافي</string>
     <string name="fallback_notice">التشغيل الاحتياطي المحلي: %1$s</string>
