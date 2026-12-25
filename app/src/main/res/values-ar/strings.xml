@@ -154,15 +154,15 @@
     <!-- Export Sheet & Foreground Service -->
     <string name="export_title">التصدير العتادي والضغط الذكي</string>
     <string name="export_subtitle">معالجة GPU عبر Media3 Transformer • الحفظ في Movies/HConverter</string>
-    <string name="export_preset_master">ماستر احترافي</string>
+    <string name="export_preset_master">ماستر</string>
     <string name="export_preset_master_desc">الدقة الأصلية • معدل بت عالٍ</string>
-    <string name="export_preset_tiktok">تيك توك / ريلز / شورتس</string>
+    <string name="export_preset_tiktok">تيك توك / ريلز</string>
     <string name="export_preset_tiktok_desc">1080p • 12 Mbps • H.264</string>
     <string name="export_preset_youtube">يوتيوب HD</string>
     <string name="export_preset_youtube_desc">1080p • 16 Mbps • H.264</string>
-    <string name="export_preset_whatsapp">واتساب / تيليجرام</string>
+    <string name="export_preset_whatsapp">واتساب / تيليغرام</string>
     <string name="export_preset_whatsapp_desc">720p • 3.5 Mbps • حجم مضغوط ذكي</string>
-    <string name="export_preset_custom">ضغط مخصص</string>
+    <string name="export_preset_custom">مخصص</string>
     <string name="export_preset_custom_desc">اختر الدقة والترميز ومعدل البت</string>
 
     <string name="export_resolution">الدقة المستهدفة</string>
@@ -237,4 +237,22 @@
     <string name="history_delete_message">هل تريد إزالة \"%1$s\" من سجل H Converter؟ لن يتم حذف الملف المحفوظ من المعرض.</string>
     <string name="history_clear_title">مسح سجل التصديرات؟</string>
     <string name="history_clear_message">سيتم مسح قائمة التصديرات الأخيرة داخل التطبيق فقط، بينما تبقى ملفاتك المحفوظة في المعرض.</string>
+
+    <!-- Phase 3 Smart Export & Queue Sheet -->
+    <string name="export_fps_native">معدل الإطارات (أصلي)</string>
+    <string name="export_summary_label">ملخص الإخراج</string>
+    <string name="export_preview_short">معاينة</string>
+    <string name="export_queue_short">إضافة للطابور</string>
+    <string name="export_start_short">بدء التصدير</string>
+    <string name="queue_sheet_title">طابور التصدير</string>
+    <string name="queue_active_section">جارٍ التصدير الآن</string>
+    <string name="queue_pending_section">في الانتظار</string>
+    <string name="queue_finished_section">مكتمل في الطابور</string>
+    <string name="queue_empty_title">طابور التصدير فارغ</string>
+    <string name="queue_empty_desc">ستظهر هنا الفيديوهات والصور المضافة للطابور لتتم معالجتها بالتتابع في الخلفية.</string>
+    <string name="queue_added_snackbar">تمت الإضافة إلى طابور التصدير</string>
+    <string name="action_view_queue">عرض</string>
+    <string name="action_remove_from_queue">إزالة من الطابور</string>
+    <string name="action_open_history">فتح السجل الكامل</string>
+    <string name="action_cancel_active">إلغاء التصدير</string>
 </resources>

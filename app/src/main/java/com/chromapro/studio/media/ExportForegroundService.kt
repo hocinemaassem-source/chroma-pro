@@ -70,6 +70,7 @@ data class ExportQueueItemState(
     val savedUri: Uri? = null,
     val outputFileName: String? = null,
     val mimeType: String = "video/mp4",
+    val presetLabel: String = "",
     val errorMessage: String? = null,
     val technicalDetails: String? = null
 )
@@ -174,6 +175,22 @@ object ExportCoordinator {
                     is QueuedExportJob.VideoJob ->
                         if (job.audioMode == VideoAudioMode.EXTRACT_AUDIO_ONLY) "audio/mp4" else "video/mp4"
                     is QueuedExportJob.ImageJob -> job.config.format.mimeType
+                },
+                presetLabel = when (job) {
+                    is QueuedExportJob.VideoJob ->
+                        if (job.audioMode == VideoAudioMode.EXTRACT_AUDIO_ONLY) {
+                            "AAC M4A"
+                        } else {
+                            val tag = when (job.exportConfig.presetId) {
+                                com.chromapro.studio.model.ExportPresetId.MASTER_PRO -> "Master"
+                                com.chromapro.studio.model.ExportPresetId.TIKTOK_REELS -> "TikTok / Reels"
+                                com.chromapro.studio.model.ExportPresetId.YOUTUBE_HD -> "YouTube HD"
+                                com.chromapro.studio.model.ExportPresetId.WHATSAPP_SMART -> "WhatsApp"
+                                com.chromapro.studio.model.ExportPresetId.CUSTOM -> "Custom"
+                            }
+                            "$tag • ${job.exportConfig.resolution.label}"
+                        }
+                    is QueuedExportJob.ImageJob -> job.config.format.label
                 }
             )
         }
@@ -225,6 +242,27 @@ object ExportCoordinator {
 
     internal fun notifyHistoryUpdated() {
         _historyVersion.update { it + 1L }
+    }
+
+    /**
+     * Safely dequeues a pending (QUEUED) job without interrupting the currently active export.
+     */
+    fun removePendingItem(id: String): Boolean {
+        val removed = pendingJobs.removeIf { it.id == id }
+        if (removed) {
+            _queueSnapshot.update { snap ->
+                snap.copy(
+                    items = snap.items.map { item ->
+                        if (item.id == id && item.status == QueueItemStatus.QUEUED) {
+                            item.copy(status = QueueItemStatus.CANCELLED)
+                        } else {
+                            item
+                        }
+                    }
+                )
+            }
+        }
+        return removed
     }
 
     fun cancelAll(context: Context) {

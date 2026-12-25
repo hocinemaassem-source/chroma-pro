@@ -61,6 +61,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -99,6 +100,7 @@ import com.chromapro.studio.model.VideoCodec
 import com.chromapro.studio.security.CustomUserPreset
 import com.chromapro.studio.security.PresetKind
 import com.chromapro.studio.ui.components.ExportBottomSheet
+import com.chromapro.studio.ui.components.ExportQueueBottomSheet
 import com.chromapro.studio.ui.components.GradingControlsPanel
 import com.chromapro.studio.ui.components.HistoryTab
 import com.chromapro.studio.ui.components.ImageStudioTab
@@ -124,7 +126,10 @@ fun StudioScreen(
     state: StudioUiState,
     player: ExoPlayer,
     onSelectHomeTab: (HomeTab) -> Unit,
-    onOpenQueueHub: () -> Unit,
+    onOpenQueueSheet: () -> Unit,
+    onDismissQueueSheet: () -> Unit,
+    onRemovePendingQueueItem: (String) -> Unit,
+    onConsumeQueueSnackbar: () -> Unit,
     onExitVideoEditor: () -> Unit,
     onExitPhotoEditor: () -> Unit,
     onPickVideo: () -> Unit,
@@ -197,6 +202,22 @@ fun StudioScreen(
 
     val snackbarHostState = remember { SnackbarHostState() }
     val exportDoneLabel = stringResource(R.string.export_complete)
+    val viewQueueActionLabel = stringResource(R.string.action_view_queue)
+
+    LaunchedEffect(state.queueSnackbarMessage) {
+        val msg = state.queueSnackbarMessage
+        if (!msg.isNullOrBlank()) {
+            onConsumeQueueSnackbar()
+            val result = snackbarHostState.showSnackbar(
+                message = msg,
+                actionLabel = viewQueueActionLabel,
+                duration = SnackbarDuration.Short
+            )
+            if (result == SnackbarResult.ActionPerformed) {
+                onOpenQueueSheet()
+            }
+        }
+    }
 
     LaunchedEffect(state.exportState) {
         val completed = state.exportState as? ExportUiState.Completed
@@ -218,8 +239,9 @@ fun StudioScreen(
         }
     }
 
-    // Hardware & Predictive Back handling across overlays, editors, and tabs
+    // Hardware & Predictive Back handling across overlays, sheets, editors, and tabs
     val interceptBack = showStreamSpecsDialog ||
+        state.showQueueSheet ||
         state.isExportPreviewMode ||
         state.showExportSheet ||
         state.showSettingsDialog ||
@@ -230,6 +252,7 @@ fun StudioScreen(
     BackHandler(enabled = interceptBack) {
         when {
             showStreamSpecsDialog -> showStreamSpecsDialog = false
+            state.showQueueSheet -> onDismissQueueSheet()
             state.isExportPreviewMode -> onExitExportPreview(false)
             state.showExportSheet -> onDismissExport()
             state.showSettingsDialog -> onDismissSettings()
@@ -304,7 +327,7 @@ fun StudioScreen(
                             activeQueueCount = activeQueueCount,
                             onBack = onExitPhotoEditor,
                             onPickImages = onPickImages,
-                            onOpenQueueHub = onOpenQueueHub
+                            onOpenQueueHub = onOpenQueueSheet
                         )
                     }
 
@@ -312,7 +335,7 @@ fun StudioScreen(
                         HomeHubTopBar(
                             activeQueueCount = activeQueueCount,
                             hasApiKey = state.hasApiKey,
-                            onOpenQueueHub = onOpenQueueHub,
+                            onOpenQueueHub = onOpenQueueSheet,
                             onOpenSettings = onOpenSettings
                         )
                     }
@@ -538,6 +561,7 @@ fun StudioScreen(
             audioMode = state.audioMode,
             sourceWidth = meta?.displayWidth ?: 1920,
             sourceHeight = meta?.displayHeight ?: 1080,
+            sourceFps = meta?.frameRate ?: 30f,
             effectiveDurationMs = state.trimRange.effectiveDurationMs(totalDur),
             onSelectPreset = onSelectExportPreset,
             onUpdateCustom = onUpdateCustomExport,
@@ -548,6 +572,18 @@ fun StudioScreen(
             onShareMedia = onShareMedia,
             onOpenMedia = onOpenMedia,
             onDismiss = onDismissExport
+        )
+    }
+
+    if (state.showQueueSheet) {
+        ExportQueueBottomSheet(
+            queueSnapshot = state.queueSnapshot,
+            onCancelActiveExport = onCancelExport,
+            onRemovePendingItem = onRemovePendingQueueItem,
+            onClearFinishedQueue = onClearFinishedQueue,
+            onShareBatchUris = onShareMultipleImages,
+            onOpenFullHistory = { onSelectHomeTab(HomeTab.HISTORY) },
+            onDismiss = onDismissQueueSheet
         )
     }
 

@@ -154,15 +154,15 @@
     <!-- Export Sheet & Foreground Service -->
     <string name="export_title">Hardware Export &amp; Smart Compression</string>
     <string name="export_subtitle">GPU-rendered via Media3 Transformer • Saved to Movies/HConverter</string>
-    <string name="export_preset_master">Master Pro</string>
+    <string name="export_preset_master">Master</string>
     <string name="export_preset_master_desc">Original resolution • High bitrate</string>
-    <string name="export_preset_tiktok">TikTok / Reels / Shorts</string>
+    <string name="export_preset_tiktok">TikTok / Reels</string>
     <string name="export_preset_tiktok_desc">1080p • 12 Mbps • H.264</string>
     <string name="export_preset_youtube">YouTube HD</string>
     <string name="export_preset_youtube_desc">1080p • 16 Mbps • H.264</string>
     <string name="export_preset_whatsapp">WhatsApp / Telegram</string>
     <string name="export_preset_whatsapp_desc">720p • 3.5 Mbps • Smart compact</string>
-    <string name="export_preset_custom">Custom Compression</string>
+    <string name="export_preset_custom">Custom</string>
     <string name="export_preset_custom_desc">Choose resolution, codec &amp; bitrate</string>
 
     <string name="export_resolution">Target Resolution</string>
@@ -237,4 +237,22 @@
     <string name="history_delete_message">Remove \"%1$s\" from H Converter history? Your saved file in Gallery will not be deleted.</string>
     <string name="history_clear_title">Clear Export History?</string>
     <string name="history_clear_message">This removes the recent exports list inside H Converter. Your saved files in Gallery remain untouched.</string>
+
+    <!-- Phase 3 Smart Export & Queue Sheet -->
+    <string name="export_fps_native">Frame Rate (Native)</string>
+    <string name="export_summary_label">Output Summary</string>
+    <string name="export_preview_short">Preview</string>
+    <string name="export_queue_short">Add to Queue</string>
+    <string name="export_start_short">Start Export</string>
+    <string name="queue_sheet_title">Export Queue</string>
+    <string name="queue_active_section">Exporting Now</string>
+    <string name="queue_pending_section">Queued</string>
+    <string name="queue_finished_section">Recent Queue Activity</string>
+    <string name="queue_empty_title">Export Queue is Empty</string>
+    <string name="queue_empty_desc">Videos and photos added to the queue will render sequentially in the background.</string>
+    <string name="queue_added_snackbar">Added to Export Queue</string>
+    <string name="action_view_queue">View</string>
+    <string name="action_remove_from_queue">Remove from Queue</string>
+    <string name="action_open_history">Open Full History</string>
+    <string name="action_cancel_active">Cancel Export</string>
 </resources>

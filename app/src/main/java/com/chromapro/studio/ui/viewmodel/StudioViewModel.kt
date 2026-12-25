@@ -176,17 +176,25 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         _uiState.update { it.copy(homeTab = tab) }
     }
 
-    fun openQueueHub() {
-        if (player.isPlaying) {
-            player.pause()
-        }
+    fun openQueueSheet() {
         _uiState.update {
             it.copy(
-                homeTab = HomeTab.HISTORY,
-                showExportSheet = false,
-                isExportPreviewMode = false
+                showQueueSheet = true,
+                showExportSheet = false
             )
         }
+    }
+
+    fun dismissQueueSheet() {
+        _uiState.update { it.copy(showQueueSheet = false) }
+    }
+
+    fun removePendingQueueItem(id: String) {
+        ExportCoordinator.removePendingItem(id)
+    }
+
+    fun consumeQueueSnackbar() {
+        _uiState.update { it.copy(queueSnackbarMessage = null) }
     }
 
     fun exitVideoEditor() {
@@ -683,7 +691,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
      * Cleanly releases ExoPlayer's EGL context & hardware decoder BEFORE queuing into
      * ExportForegroundService (with automatic direct Dispatchers.Main fallback).
      */
-    fun startHardwareExport(switchToHistoryQueue: Boolean = false) {
+    fun startHardwareExport(addToQueueOnly: Boolean = false) {
         val state = _uiState.value
         val sourceUri = state.selectedVideoUri ?: return
         val metadata = state.analysisResult?.metadata ?: return
@@ -697,10 +705,16 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             player.setVideoEffects(emptyList())
         }
 
+        val queuedMsg = if (addToQueueOnly) {
+            getApplication<Application>().getString(R.string.queue_added_snackbar)
+        } else {
+            null
+        }
+
         _uiState.update {
             it.copy(
-                showExportSheet = !switchToHistoryQueue,
-                homeTab = if (switchToHistoryQueue) HomeTab.HISTORY else it.homeTab,
+                showExportSheet = !addToQueueOnly,
+                queueSnackbarMessage = queuedMsg ?: it.queueSnackbarMessage,
                 isExportPreviewMode = false,
                 exportErrorDialogDetails = null,
                 exportState = ExportUiState.Running(0)

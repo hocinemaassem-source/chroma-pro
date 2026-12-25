@@ -99,6 +99,8 @@ data class StudioUiState(
     // Image Studio state
     val imageStudio: ImageStudioUiState = ImageStudioUiState(),
     // Queue & History state
+    val showQueueSheet: Boolean = false,
+    val queueSnackbarMessage: String? = null,
     val queueSnapshot: ExportQueueSnapshot = ExportQueueSnapshot(),
     val exportHistory: List<ExportHistoryEntry> = emptyList(),
     // Settings & Vault state
