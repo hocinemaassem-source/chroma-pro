@@ -212,4 +212,29 @@
     <string name="lang_english">English (LTR)</string>
     <string name="lang_arabic">العربية (RTL)</string>
     <string name="settings_version_footer">H Converter v%1$s</string>
+    <string name="settings_version_build">H Converter v%1$s • الإصدار %2$d</string>
+    <string name="settings_connection_title">اتصال Gemini AI</string>
+    <string name="settings_status_connected">متصل</string>
+    <string name="settings_status_offline">غير متصل</string>
+    <string name="settings_model_presets">نماذج سريعة</string>
+    <string name="settings_model_custom">معرّف نموذج مخصص</string>
+
+    <!-- Phase 2 Pro Studio additions -->
+    <string name="quick_recent_title">آخر الملفات</string>
+    <string name="action_view_all">عرض الكل</string>
+    <string name="privacy_badge_compact">خصوصية تامة على جهازك • ملفاتك لا تُرفع أبداً</string>
+    <string name="img_quick_format_title">صيغة الضغط السريع</string>
+    <string name="specs_dialog_title">مواصفات الفيديو التقنية</string>
+    <string name="specs_resolution">الدقة</string>
+    <string name="specs_frame_rate">معدل الإطارات</string>
+    <string name="specs_color_space">النطاق اللوني</string>
+    <string name="specs_bitrate">معدل البت الأصلي</string>
+    <string name="specs_duration">المدة</string>
+    <string name="specs_file_size">الحجم الأصلي</string>
+    <string name="specs_est_export">الحجم التقديري للتصدير</string>
+    <string name="specs_avg_luma">متوسط السطوع</string>
+    <string name="history_delete_title">حذف العنصر من السجل؟</string>
+    <string name="history_delete_message">هل تريد إزالة \"%1$s\" من سجل H Converter؟ لن يتم حذف الملف المحفوظ من المعرض.</string>
+    <string name="history_clear_title">مسح سجل التصديرات؟</string>
+    <string name="history_clear_message">سيتم مسح قائمة التصديرات الأخيرة داخل التطبيق فقط، بينما تبقى ملفاتك المحفوظة في المعرض.</string>
 </resources>

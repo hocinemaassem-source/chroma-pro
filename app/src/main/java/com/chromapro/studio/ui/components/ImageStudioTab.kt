@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -18,7 +19,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -39,6 +39,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.InputChip
+import androidx.compose.material3.InputChipDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -56,7 +57,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
@@ -69,8 +69,9 @@ import com.chromapro.studio.model.ImageOptimizeConfig
 import com.chromapro.studio.model.ImageOutputFormat
 import com.chromapro.studio.model.ImageStudioUiState
 import com.chromapro.studio.security.CustomUserPreset
-import com.chromapro.studio.security.PresetKind
-import com.chromapro.studio.ui.theme.ChromaColors
+import com.chromapro.studio.security.ExportHistoryEntry
+import com.chromapro.studio.security.ExportMediaType
+import com.chromapro.studio.ui.theme.StudioColors
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -79,6 +80,7 @@ import kotlin.math.roundToInt
 fun ImageStudioTab(
     state: ImageStudioUiState,
     customImagePresets: List<CustomUserPreset>,
+    recentHistory: List<ExportHistoryEntry>,
     onPickImages: () -> Unit,
     onSelectActiveIndex: (Int) -> Unit,
     onUpdateConfig: ((ImageOptimizeConfig) -> ImageOptimizeConfig) -> Unit,
@@ -89,14 +91,22 @@ fun ImageStudioTab(
     onApplyCustomPreset: (CustomUserPreset) -> Unit,
     onDeleteCustomPreset: (String) -> Unit,
     onStartOptimizeQueue: () -> Unit,
-    onShareUris: (List<Uri>) -> Unit
+    onShareUris: (List<Uri>) -> Unit,
+    onOpenRecentMedia: (Uri, String) -> Unit,
+    onViewAllHistory: () -> Unit
 ) {
     var showSavePresetDialog by remember { mutableStateOf(false) }
 
     if (state.selectedImages.isEmpty()) {
-        EmptyImageStudioWelcome(
+        PhotosHomeHub(
             isInspecting = state.isInspectingImages,
-            onPickImages = onPickImages
+            selectedFormat = state.config.format,
+            heifSupported = state.heifSupported,
+            recentHistory = recentHistory,
+            onSelectQuickFormat = { fmt -> onUpdateConfig { it.copy(format = fmt) } },
+            onPickImages = onPickImages,
+            onOpenRecentMedia = onOpenRecentMedia,
+            onViewAllHistory = onViewAllHistory
         )
         return
     }
@@ -108,31 +118,6 @@ fun ImageStudioTab(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // Batch selector bar + Change Photos
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Text(
-                text = if (state.selectedImages.size > 1) {
-                    stringResource(R.string.img_batch_count, state.selectedImages.size)
-                } else {
-                    state.activeImage?.displayName.orEmpty()
-                },
-                style = MaterialTheme.typography.labelLarge,
-                color = ChromaColors.TextPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
-            )
-            TextButton(onClick = onPickImages) {
-                Icon(Icons.Rounded.PhotoLibrary, contentDescription = null, modifier = Modifier.size(16.dp))
-                Spacer(modifier = Modifier.width(4.dp))
-                Text(text = stringResource(R.string.img_add_more))
-            }
-        }
-
         if (state.selectedImages.size > 1) {
             Row(
                 modifier = Modifier
@@ -147,12 +132,15 @@ fun ImageStudioTab(
                         label = {
                             Text(
                                 text = "${idx + 1}. ${item.displayName.take(14)}",
-                                maxLines = 1
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         },
                         colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = ChromaColors.CyanMuted,
-                            selectedLabelColor = ChromaColors.CyanAccent
+                            selectedContainerColor = StudioColors.ElectricCyanContainer,
+                            selectedLabelColor = StudioColors.ElectricCyan,
+                            containerColor = StudioColors.CardSurface,
+                            labelColor = StudioColors.TextSecondary
                         )
                     )
                 }
@@ -172,15 +160,15 @@ fun ImageStudioTab(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(16.dp))
-                .background(ChromaColors.SurfaceCard)
-                .border(1.dp, ChromaColors.BorderSubtle, RoundedCornerShape(16.dp))
+                .background(StudioColors.CardSurface)
+                .border(1.dp, StudioColors.BorderSubtle, RoundedCornerShape(16.dp))
                 .padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Text(
                 text = stringResource(R.string.img_format_title),
-                style = MaterialTheme.typography.labelLarge,
-                color = ChromaColors.CyanAccent
+                style = MaterialTheme.typography.titleSmall,
+                color = StudioColors.TextPrimary
             )
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -195,49 +183,71 @@ fun ImageStudioTab(
                     FilterChip(
                         selected = cfg.format == fmt,
                         onClick = { onUpdateConfig { it.copy(format = fmt) } },
-                        label = { Text(label) },
+                        label = { LtrText(text = label, style = MaterialTheme.typography.labelMedium, color = if (cfg.format == fmt) StudioColors.ElectricCyan else StudioColors.TextSecondary) },
                         colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = ChromaColors.CyanMuted,
-                            selectedLabelColor = ChromaColors.CyanAccent
+                            selectedContainerColor = StudioColors.ElectricCyanContainer,
+                            selectedLabelColor = StudioColors.ElectricCyan,
+                            containerColor = StudioColors.ObsidianDeep,
+                            labelColor = StudioColors.TextSecondary
                         )
                     )
                 }
             }
 
             if (cfg.format.supportsQuality) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     FilterChip(
                         selected = cfg.compressionMode == ImageCompressionMode.QUALITY_SLIDER,
                         onClick = { onUpdateConfig { it.copy(compressionMode = ImageCompressionMode.QUALITY_SLIDER) } },
-                        label = { Text(stringResource(R.string.img_mode_quality)) },
+                        label = { Text(stringResource(R.string.img_mode_quality), maxLines = 1) },
                         colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = ChromaColors.CyanMuted,
-                            selectedLabelColor = ChromaColors.CyanAccent
+                            selectedContainerColor = StudioColors.ElectricCyanContainer,
+                            selectedLabelColor = StudioColors.ElectricCyan,
+                            containerColor = StudioColors.ObsidianDeep,
+                            labelColor = StudioColors.TextSecondary
                         )
                     )
                     FilterChip(
                         selected = cfg.compressionMode == ImageCompressionMode.TARGET_SIZE_KB,
                         onClick = { onUpdateConfig { it.copy(compressionMode = ImageCompressionMode.TARGET_SIZE_KB) } },
-                        label = { Text(stringResource(R.string.img_mode_target_size)) },
+                        label = { Text(stringResource(R.string.img_mode_target_size), maxLines = 1) },
                         colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = ChromaColors.CyanMuted,
-                            selectedLabelColor = ChromaColors.CyanAccent
+                            selectedContainerColor = StudioColors.ElectricCyanContainer,
+                            selectedLabelColor = StudioColors.ElectricCyan,
+                            containerColor = StudioColors.ObsidianDeep,
+                            labelColor = StudioColors.TextSecondary
                         )
                     )
                 }
 
                 if (cfg.compressionMode == ImageCompressionMode.QUALITY_SLIDER) {
-                    Text(
-                        text = stringResource(R.string.img_quality_label, cfg.qualityPercent),
-                        style = MaterialTheme.typography.labelLarge
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = stringResource(R.string.img_mode_quality),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = StudioColors.TextPrimary
+                        )
+                        LtrText(
+                            text = "${cfg.qualityPercent}%",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = StudioColors.ElectricCyan
+                        )
+                    }
                     Slider(
                         value = cfg.qualityPercent.toFloat(),
                         onValueChange = { v -> onUpdateConfig { it.copy(qualityPercent = v.roundToInt().coerceIn(50, 100)) } },
                         valueRange = 50f..100f,
                         colors = SliderDefaults.colors(
-                            thumbColor = ChromaColors.CyanAccent,
-                            activeTrackColor = ChromaColors.CyanAccent
+                            thumbColor = StudioColors.ElectricCyan,
+                            activeTrackColor = StudioColors.ElectricCyan,
+                            inactiveTrackColor = StudioColors.BorderSubtle
                         )
                     )
                 } else {
@@ -250,74 +260,105 @@ fun ImageStudioTab(
                     ) {
                         listOf(200, 500, 1024, 2048).forEach { kb ->
                             val lbl = if (kb >= 1024) "${kb / 1024} MB" else "$kb KB"
+                            val sel = cfg.targetMaxSizeKb == kb
                             FilterChip(
-                                selected = cfg.targetMaxSizeKb == kb,
+                                selected = sel,
                                 onClick = {
                                     customKbText = kb.toString()
                                     onUpdateConfig { it.copy(targetMaxSizeKb = kb) }
                                 },
-                                label = { Text(lbl) },
+                                label = {
+                                    LtrText(
+                                        text = lbl,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = if (sel) StudioColors.ElectricCyan else StudioColors.TextSecondary
+                                    )
+                                },
                                 colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = ChromaColors.CyanMuted,
-                                    selectedLabelColor = ChromaColors.CyanAccent
+                                    selectedContainerColor = StudioColors.ElectricCyanContainer,
+                                    selectedLabelColor = StudioColors.ElectricCyan,
+                                    containerColor = StudioColors.ObsidianDeep,
+                                    labelColor = StudioColors.TextSecondary
                                 )
                             )
                         }
                     }
-                    OutlinedTextField(
-                        value = customKbText,
-                        onValueChange = { txt ->
-                            customKbText = txt.filter { it.isDigit() }.take(5)
-                            val parsed = customKbText.toIntOrNull()
-                            if (parsed != null && parsed in 30..20000) {
-                                onUpdateConfig { it.copy(targetMaxSizeKb = parsed) }
-                            }
-                        },
-                        label = { Text(stringResource(R.string.img_target_kb_label)) },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        modifier = Modifier.fillMaxWidth()
-                    )
+                    LtrBox(modifier = Modifier.fillMaxWidth()) {
+                        OutlinedTextField(
+                            value = customKbText,
+                            onValueChange = { txt ->
+                                customKbText = txt.filter { it.isDigit() }.take(5)
+                                val parsed = customKbText.toIntOrNull()
+                                if (parsed != null && parsed in 30..20000) {
+                                    onUpdateConfig { it.copy(targetMaxSizeKb = parsed) }
+                                }
+                            },
+                            label = { Text(stringResource(R.string.img_target_kb_label)) },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
                 }
             }
 
-            HorizontalDivider(color = ChromaColors.BorderSubtle)
+            HorizontalDivider(color = StudioColors.BorderSubtle)
 
             Text(
                 text = stringResource(R.string.img_resolution_title),
-                style = MaterialTheme.typography.labelLarge,
-                color = ChromaColors.CyanAccent
+                style = MaterialTheme.typography.titleSmall,
+                color = StudioColors.TextPrimary
             )
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 ImageMaxResolution.entries.forEach { res ->
+                    val sel = cfg.maxResolution == res
                     FilterChip(
-                        selected = cfg.maxResolution == res,
+                        selected = sel,
                         onClick = { onUpdateConfig { it.copy(maxResolution = res) } },
-                        label = { Text(res.label) },
+                        label = {
+                            LtrText(
+                                text = res.label,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (sel) StudioColors.ElectricCyan else StudioColors.TextSecondary
+                            )
+                        },
                         colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = ChromaColors.CyanMuted,
-                            selectedLabelColor = ChromaColors.CyanAccent
+                            selectedContainerColor = StudioColors.ElectricCyanContainer,
+                            selectedLabelColor = StudioColors.ElectricCyan,
+                            containerColor = StudioColors.ObsidianDeep,
+                            labelColor = StudioColors.TextSecondary
                         )
                     )
                 }
             }
 
             if (cfg.maxResolution == ImageMaxResolution.CUSTOM) {
-                Text(
-                    text = stringResource(R.string.img_custom_edge_label, cfg.customMaxEdgePx),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = ChromaColors.TextSecondary
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = stringResource(R.string.img_resolution_title),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = StudioColors.TextSecondary
+                    )
+                    LtrText(
+                        text = "${cfg.customMaxEdgePx} px",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = StudioColors.ElectricCyan
+                    )
+                }
                 Slider(
                     value = cfg.customMaxEdgePx.toFloat(),
                     onValueChange = { v -> onUpdateConfig { it.copy(customMaxEdgePx = v.roundToInt().coerceIn(480, 4096)) } },
                     valueRange = 480f..4096f,
                     colors = SliderDefaults.colors(
-                        thumbColor = ChromaColors.CyanAccent,
-                        activeTrackColor = ChromaColors.CyanAccent
+                        thumbColor = StudioColors.ElectricCyan,
+                        activeTrackColor = StudioColors.ElectricCyan,
+                        inactiveTrackColor = StudioColors.BorderSubtle
                     )
                 )
             }
@@ -326,21 +367,23 @@ fun ImageStudioTab(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(ChromaColors.SurfaceDark)
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(StudioColors.ObsidianDeep)
+                    .border(1.dp, StudioColors.BorderSubtle, RoundedCornerShape(12.dp))
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = stringResource(R.string.img_strip_exif),
-                        style = MaterialTheme.typography.labelLarge
+                        style = MaterialTheme.typography.labelLarge,
+                        color = StudioColors.TextPrimary
                     )
                     Text(
                         text = stringResource(R.string.img_strip_exif_desc),
                         style = MaterialTheme.typography.bodySmall,
-                        color = ChromaColors.TextSecondary
+                        color = StudioColors.TextSecondary
                     )
                 }
                 Spacer(modifier = Modifier.width(8.dp))
@@ -348,20 +391,22 @@ fun ImageStudioTab(
                     checked = cfg.stripMetadata,
                     onCheckedChange = { strip -> onUpdateConfig { it.copy(stripMetadata = strip) } },
                     colors = SwitchDefaults.colors(
-                        checkedThumbColor = ChromaColors.Obsidian,
-                        checkedTrackColor = ChromaColors.CyanAccent
+                        checkedThumbColor = StudioColors.OnElectricCyan,
+                        checkedTrackColor = StudioColors.ElectricCyan,
+                        uncheckedThumbColor = StudioColors.TextSecondary,
+                        uncheckedTrackColor = StudioColors.ElevatedSurface
                     )
                 )
             }
         }
 
-        // Quality-Preserving Enhancement Card ("بنفس الجودة أو أحسن")
+        // Quality-Preserving Enhancement Card
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(16.dp))
-                .background(ChromaColors.SurfaceCard)
-                .border(1.dp, ChromaColors.BorderSubtle, RoundedCornerShape(16.dp))
+                .background(StudioColors.CardSurface)
+                .border(1.dp, StudioColors.BorderSubtle, RoundedCornerShape(16.dp))
                 .padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
@@ -372,24 +417,37 @@ fun ImageStudioTab(
             ) {
                 Text(
                     text = stringResource(R.string.img_enhance_title),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = ChromaColors.AmberAccent
+                    style = MaterialTheme.typography.titleSmall,
+                    color = StudioColors.TextPrimary
                 )
-                TextButton(onClick = onResetEnhancements) {
-                    Icon(Icons.Rounded.RestartAlt, contentDescription = null, modifier = Modifier.size(16.dp))
+                TextButton(
+                    onClick = onResetEnhancements,
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                ) {
+                    Icon(
+                        Icons.Rounded.RestartAlt,
+                        contentDescription = null,
+                        tint = StudioColors.ElectricCyan,
+                        modifier = Modifier.size(16.dp)
+                    )
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text(text = stringResource(R.string.action_reset))
+                    Text(
+                        text = stringResource(R.string.action_reset),
+                        color = StudioColors.ElectricCyan
+                    )
                 }
             }
 
-            // Optional AI Photo Auto-Tune (Header Auth + Offline Fallback)
+            // Optional AI Photo Auto-Tune
             Button(
                 onClick = onRunAiPhotoAutoTune,
                 enabled = !state.isAiTuningPhoto,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp),
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = ChromaColors.CyanMuted,
-                    contentColor = ChromaColors.CyanAccent
+                    containerColor = StudioColors.ElectricCyanContainer,
+                    contentColor = StudioColors.ElectricCyan
                 ),
                 shape = RoundedCornerShape(12.dp)
             ) {
@@ -397,44 +455,45 @@ fun ImageStudioTab(
                     CircularProgressIndicator(
                         modifier = Modifier.size(16.dp),
                         strokeWidth = 2.dp,
-                        color = ChromaColors.CyanAccent
+                        color = StudioColors.ElectricCyan
                     )
                 } else {
                     Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
                 }
                 Spacer(modifier = Modifier.width(6.dp))
-                Text(text = stringResource(R.string.img_ai_autotune))
+                Text(text = stringResource(R.string.img_ai_autotune), style = MaterialTheme.typography.labelLarge)
             }
 
             if (enh.reasoning.isNotBlank()) {
                 Text(
                     text = enh.reasoning,
                     style = MaterialTheme.typography.bodySmall,
-                    color = ChromaColors.TextPrimary
+                    color = StudioColors.TextPrimary
                 )
             }
             if (!state.photoAiFallbackReason.isNullOrBlank()) {
                 Text(
                     text = stringResource(R.string.fallback_notice, state.photoAiFallbackReason),
                     style = MaterialTheme.typography.bodySmall,
-                    color = ChromaColors.AmberAccent
+                    color = StudioColors.WarningAmber
                 )
             }
 
             ImageSliderRow(
                 label = stringResource(R.string.img_clarity, (enh.clarity * 100f).roundToInt()),
+                valueText = "${(enh.clarity * 100f).roundToInt()}%",
                 value = enh.clarity,
                 range = 0f..1f,
                 onChange = { v -> onUpdateConfig { it.copy(enhance = it.enhance.copy(clarity = v)) } }
             )
             ImageSliderRow(
                 label = stringResource(R.string.img_denoise, (enh.denoise * 100f).roundToInt()),
+                valueText = "${(enh.denoise * 100f).roundToInt()}%",
                 value = enh.denoise,
                 range = 0f..1f,
                 onChange = { v -> onUpdateConfig { it.copy(enhance = it.enhance.copy(denoise = v)) } }
             )
 
-            // Auto Exposure & Contrast Balance Toggle + Intensity
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -442,14 +501,17 @@ fun ImageStudioTab(
             ) {
                 Text(
                     text = stringResource(R.string.img_auto_balance),
-                    style = MaterialTheme.typography.labelLarge
+                    style = MaterialTheme.typography.labelLarge,
+                    color = StudioColors.TextPrimary
                 )
                 Switch(
                     checked = enh.autoBalance,
                     onCheckedChange = { on -> onUpdateConfig { it.copy(enhance = it.enhance.copy(autoBalance = on)) } },
                     colors = SwitchDefaults.colors(
-                        checkedThumbColor = ChromaColors.Obsidian,
-                        checkedTrackColor = ChromaColors.CyanAccent
+                        checkedThumbColor = StudioColors.OnElectricCyan,
+                        checkedTrackColor = StudioColors.ElectricCyan,
+                        uncheckedThumbColor = StudioColors.TextSecondary,
+                        uncheckedTrackColor = StudioColors.ElevatedSurface
                     )
                 )
             }
@@ -457,41 +519,44 @@ fun ImageStudioTab(
             if (enh.autoBalance) {
                 ImageSliderRow(
                     label = stringResource(R.string.img_auto_balance_intensity, (enh.autoBalanceIntensity * 100f).roundToInt()),
+                    valueText = "${(enh.autoBalanceIntensity * 100f).roundToInt()}%",
                     value = enh.autoBalanceIntensity,
                     range = 0f..1f,
                     onChange = { v -> onUpdateConfig { it.copy(enhance = it.enhance.copy(autoBalanceIntensity = v)) } }
                 )
             }
 
-            // Manual / AI fine-tune sliders
             ImageSliderRow(
-                label = "${stringResource(R.string.param_exposure)} (${String.format(Locale.US, "%+.2f", enh.exposure)})",
+                label = stringResource(R.string.param_exposure),
+                valueText = String.format(Locale.US, "%+.2f EV", enh.exposure),
                 value = enh.exposure,
                 range = -1.5f..1.5f,
                 onChange = { v -> onUpdateConfig { it.copy(enhance = it.enhance.copy(exposure = v)) } }
             )
             ImageSliderRow(
-                label = "${stringResource(R.string.param_contrast)} (${String.format(Locale.US, "%.2fx", enh.contrast)})",
+                label = stringResource(R.string.param_contrast),
+                valueText = String.format(Locale.US, "%.2fx", enh.contrast),
                 value = enh.contrast,
                 range = 0.6f..1.5f,
                 onChange = { v -> onUpdateConfig { it.copy(enhance = it.enhance.copy(contrast = v)) } }
             )
             ImageSliderRow(
-                label = "${stringResource(R.string.param_saturation)} (${String.format(Locale.US, "%.2fx", enh.saturation)})",
+                label = stringResource(R.string.param_saturation),
+                valueText = String.format(Locale.US, "%.2fx", enh.saturation),
                 value = enh.saturation,
                 range = 0.0f..1.8f,
                 onChange = { v -> onUpdateConfig { it.copy(enhance = it.enhance.copy(saturation = v)) } }
             )
             ImageSliderRow(
-                label = "${stringResource(R.string.param_warmth)} (${String.format(Locale.US, "%+.2f", enh.warmth)})",
+                label = stringResource(R.string.param_warmth),
+                valueText = String.format(Locale.US, "%+.2f", enh.warmth),
                 value = enh.warmth,
                 range = -1.0f..1.0f,
                 onChange = { v -> onUpdateConfig { it.copy(enhance = it.enhance.copy(warmth = v)) } }
             )
 
-            HorizontalDivider(color = ChromaColors.BorderSubtle)
+            HorizontalDivider(color = StudioColors.BorderSubtle)
 
-            // Custom Saved Image Presets
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -499,10 +564,14 @@ fun ImageStudioTab(
             ) {
                 Text(
                     text = stringResource(R.string.custom_presets_title),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = ChromaColors.AmberAccent
+                    style = MaterialTheme.typography.titleSmall,
+                    color = StudioColors.TextPrimary
                 )
-                OutlinedButton(onClick = { showSavePresetDialog = true }) {
+                OutlinedButton(
+                    onClick = { showSavePresetDialog = true },
+                    shape = RoundedCornerShape(10.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                ) {
                     Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(4.dp))
                     Text(text = stringResource(R.string.action_save_preset))
@@ -517,15 +586,19 @@ fun ImageStudioTab(
                         InputChip(
                             selected = false,
                             onClick = { onApplyCustomPreset(preset) },
-                            label = { Text(preset.name) },
+                            label = { Text(preset.name, maxLines = 1) },
                             trailingIcon = {
                                 IconButton(
                                     onClick = { onDeleteCustomPreset(preset.id) },
-                                    modifier = Modifier.size(18.dp)
+                                    modifier = Modifier.size(20.dp)
                                 ) {
-                                    Icon(Icons.Rounded.Close, contentDescription = null, modifier = Modifier.size(14.dp))
+                                    Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.action_delete), modifier = Modifier.size(14.dp))
                                 }
-                            }
+                            },
+                            colors = InputChipDefaults.inputChipColors(
+                                containerColor = StudioColors.ElevatedSurface,
+                                labelColor = StudioColors.TextPrimary
+                            )
                         )
                     }
                 }
@@ -539,8 +612,8 @@ fun ImageStudioTab(
                 .fillMaxWidth()
                 .height(52.dp),
             colors = ButtonDefaults.buttonColors(
-                containerColor = ChromaColors.CyanAccent,
-                contentColor = ChromaColors.Obsidian
+                containerColor = StudioColors.ElectricCyan,
+                contentColor = StudioColors.OnElectricCyan
             ),
             shape = RoundedCornerShape(14.dp)
         ) {
@@ -552,14 +625,18 @@ fun ImageStudioTab(
                 } else {
                     stringResource(R.string.img_save_single)
                 },
-                style = MaterialTheme.typography.labelLarge
+                style = MaterialTheme.typography.labelLarge,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
 
         if (state.lastSavedBatchUris.isNotEmpty()) {
             OutlinedButton(
                 onClick = { onShareUris(state.lastSavedBatchUris) },
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp),
                 shape = RoundedCornerShape(12.dp)
             ) {
                 Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -579,7 +656,7 @@ fun ImageStudioTab(
         var presetName by remember { mutableStateOf("") }
         AlertDialog(
             onDismissRequest = { showSavePresetDialog = false },
-            containerColor = ChromaColors.SurfaceDark,
+            containerColor = StudioColors.CardSurface,
             title = { Text(stringResource(R.string.save_preset_dialog_title)) },
             text = {
                 OutlinedTextField(
@@ -600,8 +677,8 @@ fun ImageStudioTab(
                     },
                     enabled = presetName.isNotBlank(),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = ChromaColors.CyanAccent,
-                        contentColor = ChromaColors.Obsidian
+                        containerColor = StudioColors.ElectricCyan,
+                        contentColor = StudioColors.OnElectricCyan
                     )
                 ) {
                     Text(stringResource(R.string.action_save))
@@ -609,7 +686,7 @@ fun ImageStudioTab(
             },
             dismissButton = {
                 TextButton(onClick = { showSavePresetDialog = false }) {
-                    Text(stringResource(R.string.action_cancel))
+                    Text(stringResource(R.string.action_cancel), color = StudioColors.TextSecondary)
                 }
             }
         )
@@ -619,105 +696,144 @@ fun ImageStudioTab(
 @Composable
 private fun ImageSliderRow(
     label: String,
+    valueText: String,
     value: Float,
     range: ClosedFloatingPointRange<Float>,
     onChange: (Float) -> Unit
 ) {
     Column(modifier = Modifier.fillMaxWidth()) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodySmall,
-            color = ChromaColors.TextPrimary
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                color = StudioColors.TextPrimary,
+                modifier = Modifier.weight(1f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            LtrText(
+                text = valueText,
+                style = MaterialTheme.typography.labelSmall,
+                color = StudioColors.ElectricCyan
+            )
+        }
         Slider(
             value = value.coerceIn(range.start, range.endInclusive),
             onValueChange = onChange,
             valueRange = range,
             colors = SliderDefaults.colors(
-                thumbColor = ChromaColors.CyanAccent,
-                activeTrackColor = ChromaColors.CyanAccent,
-                inactiveTrackColor = ChromaColors.BorderSubtle
+                thumbColor = StudioColors.ElectricCyan,
+                activeTrackColor = StudioColors.ElectricCyan,
+                inactiveTrackColor = StudioColors.BorderSubtle
             )
         )
     }
 }
 
+/**
+ * Clean Photos Home Hub:
+ * - Balanced hero import card with 52dp Electric Cyan CTA
+ * - Equal-width 4-chip Quick Format selector (WebP, HEIF, JPEG, PNG) with zero overflow at 360dp
+ * - Compact Quick Recent preview strip (when history exists)
+ * - Sleek single-line privacy shield badge
+ */
 @Composable
-private fun EmptyImageStudioWelcome(
+private fun PhotosHomeHub(
     isInspecting: Boolean,
-    onPickImages: () -> Unit
+    selectedFormat: ImageOutputFormat,
+    heifSupported: Boolean,
+    recentHistory: List<ExportHistoryEntry>,
+    onSelectQuickFormat: (ImageOutputFormat) -> Unit,
+    onPickImages: () -> Unit,
+    onOpenRecentMedia: (Uri, String) -> Unit,
+    onViewAllHistory: () -> Unit
 ) {
+    val quickFormats = listOf(
+        ImageOutputFormat.WEBP_LOSSY to "WebP",
+        ImageOutputFormat.HEIF to if (heifSupported) "HEIF" else "HEIF*",
+        ImageOutputFormat.JPEG to "JPEG",
+        ImageOutputFormat.PNG to "PNG"
+    )
+    val recentPhotos = remember(recentHistory) {
+        val photos = recentHistory.filter { it.mediaType == ExportMediaType.IMAGE }
+        photos.ifEmpty { recentHistory }
+    }
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = 28.dp)
-            .clip(RoundedCornerShape(24.dp))
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(ChromaColors.SurfaceCard, ChromaColors.SurfaceDark)
-                )
-            )
-            .border(1.dp, ChromaColors.BorderSubtle, RoundedCornerShape(24.dp))
-            .padding(28.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+            .padding(top = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Box(
-            modifier = Modifier
-                .size(72.dp)
-                .clip(CircleShape)
-                .background(ChromaColors.AmberMuted.copy(alpha = 0.55f))
-                .border(1.5.dp, ChromaColors.AmberAccent, CircleShape),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.PhotoLibrary,
-                contentDescription = null,
-                tint = ChromaColors.AmberAccent,
-                modifier = Modifier.size(34.dp)
-            )
-        }
-
-        Text(
-            text = stringResource(R.string.img_empty_title),
-            style = MaterialTheme.typography.titleLarge,
-            color = ChromaColors.TextPrimary,
-            textAlign = TextAlign.Center
+        StudioEmptyStateCard(
+            icon = Icons.Rounded.PhotoLibrary,
+            title = stringResource(R.string.img_empty_title),
+            description = stringResource(R.string.img_empty_desc),
+            primaryActionLabel = stringResource(R.string.img_pick_photos),
+            primaryActionIcon = Icons.Rounded.PhotoLibrary,
+            isLoading = isInspecting,
+            onPrimaryAction = onPickImages
         )
 
-        Text(
-            text = stringResource(R.string.img_empty_desc),
-            style = MaterialTheme.typography.bodyMedium,
-            color = ChromaColors.TextSecondary,
-            textAlign = TextAlign.Center
-        )
-
-        Button(
-            onClick = onPickImages,
-            enabled = !isInspecting,
+        // Quick Format Selector Bar (equal-width 4 pills — zero overflow at 360dp)
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(52.dp),
-            colors = ButtonDefaults.buttonColors(
-                containerColor = ChromaColors.CyanAccent,
-                contentColor = ChromaColors.Obsidian
-            ),
-            shape = RoundedCornerShape(14.dp)
+                .clip(RoundedCornerShape(16.dp))
+                .background(StudioColors.CardSurface)
+                .border(1.dp, StudioColors.BorderSubtle, RoundedCornerShape(16.dp))
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            if (isInspecting) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(18.dp),
-                    strokeWidth = 2.dp,
-                    color = ChromaColors.Obsidian
-                )
-            } else {
-                Icon(Icons.Rounded.PhotoLibrary, contentDescription = null, modifier = Modifier.size(20.dp))
-            }
-            Spacer(modifier = Modifier.width(8.dp))
             Text(
-                text = stringResource(R.string.img_pick_photos),
-                style = MaterialTheme.typography.labelLarge
+                text = stringResource(R.string.img_quick_format_title),
+                style = MaterialTheme.typography.labelLarge,
+                color = StudioColors.TextPrimary
             )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                quickFormats.forEach { (fmt, shortLabel) ->
+                    val isSelected = selectedFormat == fmt ||
+                        (fmt == ImageOutputFormat.WEBP_LOSSY && selectedFormat == ImageOutputFormat.WEBP_LOSSLESS)
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(40.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(
+                                if (isSelected) StudioColors.ElectricCyanContainer else StudioColors.ObsidianDeep
+                            )
+                            .border(
+                                width = 1.dp,
+                                color = if (isSelected) StudioColors.ElectricCyan else StudioColors.BorderSubtle,
+                                shape = RoundedCornerShape(10.dp)
+                            )
+                            .clickable { onSelectQuickFormat(fmt) },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        LtrText(
+                            text = shortLabel,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (isSelected) StudioColors.ElectricCyan else StudioColors.TextSecondary,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                }
+            }
         }
+
+        QuickRecentExportsStrip(
+            entries = recentPhotos,
+            onOpenEntry = onOpenRecentMedia,
+            onViewAll = onViewAllHistory
+        )
+
+        StudioPrivacyBadge()
     }
 }

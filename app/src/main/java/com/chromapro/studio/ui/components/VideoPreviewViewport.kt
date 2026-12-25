@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -32,15 +31,11 @@ import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilledIconToggleButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -53,6 +48,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -68,10 +64,20 @@ import androidx.media3.ui.PlayerView
 import com.chromapro.studio.R
 import com.chromapro.studio.model.HistogramStats
 import com.chromapro.studio.model.LiveLumaReading
-import com.chromapro.studio.ui.theme.ChromaColors
+import com.chromapro.studio.ui.theme.StudioColors
 import kotlinx.coroutines.delay
+import java.util.Locale
 import kotlin.math.roundToInt
 
+/**
+ * Full-Focus Pro Video Preview Canvas with:
+ * - Expanded 4:3 vertical breathing room
+ * - Direct Hold-to-Compare on the video surface (press & hold previews ungraded original)
+ * - Semi-transparent Obsidian Glass Floating HUD pills (44dp targets):
+ *     Histogram Toggle (renders compact top-corner translucent scope), Split Compare,
+ *     Hold-Original indicator, Mute/Unmute, and Capture Frame
+ * - Dedicated Full-Width Precision Scrubber Row with 48dp Play/Pause + LTR-isolated timestamps
+ */
 @OptIn(UnstableApi::class)
 @Composable
 fun VideoPreviewViewport(
@@ -117,17 +123,20 @@ fun VideoPreviewViewport(
         }
     }
 
+    val glassBg = StudioColors.ObsidianDeep.copy(alpha = 0.74f)
+
     Column(
         modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
+        // Expanded Video Canvas with Direct Hold-to-Compare & Floating Glass HUD
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .aspectRatio(16f / 11f)
-                .clip(RoundedCornerShape(16.dp))
+                .aspectRatio(4f / 3f)
+                .clip(RoundedCornerShape(18.dp))
                 .background(Color.Black)
-                .border(1.dp, ChromaColors.BorderSubtle, RoundedCornerShape(16.dp))
+                .border(1.dp, StudioColors.BorderSubtle, RoundedCornerShape(18.dp))
                 .onSizeChanged { viewportWidthPx = it.width.toFloat().coerceAtLeast(1f) }
                 .pointerInput(compareSplitEnabled) {
                     if (compareSplitEnabled) {
@@ -136,6 +145,18 @@ fun VideoPreviewViewport(
                             val normalized = (change.position.x / viewportWidthPx).coerceIn(0.05f, 0.95f)
                             onSplitPositionChange(normalized)
                         }
+                    } else {
+                        // Direct Press & Hold anywhere on the preview canvas to compare original ungraded frame
+                        detectTapGestures(
+                            onPress = {
+                                onHoldOriginalChange(true)
+                                try {
+                                    tryAwaitRelease()
+                                } finally {
+                                    onHoldOriginalChange(false)
+                                }
+                            }
+                        )
                     }
                 }
         ) {
@@ -159,7 +180,7 @@ fun VideoPreviewViewport(
                 }
             )
 
-            // Interactive tactile Before/After split slider handle synced with GPU shader
+            // Interactive tactile Before/After split handle synced with GPU shader
             if (compareSplitEnabled && !holdOriginal) {
                 val handleRadiusPx = with(density) { 16.dp.toPx() }
                 val handleOffsetX = ((splitPosition * viewportWidthPx) - handleRadiusPx).roundToInt()
@@ -170,47 +191,50 @@ fun VideoPreviewViewport(
                         .offset { IntOffset(handleOffsetX, 0) }
                         .size(32.dp)
                         .clip(CircleShape)
-                        .background(ChromaColors.Obsidian.copy(alpha = 0.85f))
-                        .border(1.5.dp, ChromaColors.CyanAccent, CircleShape),
+                        .background(StudioColors.ObsidianDeep.copy(alpha = 0.88f))
+                        .border(1.5.dp, StudioColors.ElectricCyan, CircleShape),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Code,
                         contentDescription = null,
-                        tint = ChromaColors.CyanAccent,
+                        tint = StudioColors.ElectricCyan,
                         modifier = Modifier.size(16.dp)
                     )
                 }
             }
 
-            // Toggleable lightweight Live Luma Histogram Overlay + Highlight Clipping Warning
+            // Top-corner translucent Floating Histogram HUD (OFF by default, non-blocking)
             if (showHistogramOverlay && histogramStats != null) {
                 Column(
                     modifier = Modifier
-                        .align(Alignment.BottomEnd)
+                        .align(Alignment.TopEnd)
                         .padding(10.dp)
-                        .width(126.dp),
+                        .width(136.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                     horizontalAlignment = Alignment.End
                 ) {
+                    LumaHistogramScope(
+                        stats = histogramStats,
+                        translucent = true,
+                        modifier = Modifier.height(44.dp)
+                    )
                     if (liveLumaReading?.isHighlightClippingWarning == true) {
                         StudioBadge(
                             text = stringResource(R.string.badge_clip_warning),
-                            accent = ChromaColors.RoseAccent
+                            accent = StudioColors.DestructiveRed,
+                            containerColor = glassBg
                         )
                     }
-                    LumaHistogramScope(
-                        stats = histogramStats,
-                        modifier = Modifier.height(42.dp)
-                    )
                 }
             }
 
-            // Split Compare / Hold Original HUD badges
+            // Top HUD comparison state pills
             if (holdOriginal) {
                 StudioBadge(
                     text = stringResource(R.string.badge_before),
-                    accent = ChromaColors.AmberAccent,
+                    accent = StudioColors.WarningAmber,
+                    containerColor = glassBg,
                     modifier = Modifier
                         .align(Alignment.TopCenter)
                         .padding(top = 10.dp)
@@ -218,191 +242,205 @@ fun VideoPreviewViewport(
             } else if (compareSplitEnabled) {
                 StudioBadge(
                     text = stringResource(R.string.badge_before),
-                    accent = ChromaColors.TextPrimary,
+                    accent = StudioColors.TextPrimary,
+                    containerColor = glassBg,
                     modifier = Modifier
                         .align(Alignment.TopStart)
                         .padding(10.dp)
                 )
-                StudioBadge(
-                    text = stringResource(R.string.badge_after),
-                    accent = ChromaColors.CyanAccent,
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(10.dp)
+                if (!showHistogramOverlay) {
+                    StudioBadge(
+                        text = stringResource(R.string.badge_after),
+                        accent = StudioColors.ElectricCyan,
+                        containerColor = glassBg,
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(10.dp)
+                    )
+                }
+            }
+
+            // Bottom Floating Obsidian Glass HUD Pill Strip (44dp accessible icon targets)
+            Row(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(10.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(glassBg)
+                    .border(1.dp, StudioColors.BorderSubtle.copy(alpha = 0.85f), RoundedCornerShape(14.dp))
+                    .padding(horizontal = 4.dp, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                // Floating Histogram Toggle
+                HudIconPillButton(
+                    icon = Icons.Rounded.BarChart,
+                    contentDescription = stringResource(R.string.action_histogram_overlay),
+                    tint = if (showHistogramOverlay) StudioColors.ElectricCyan else StudioColors.TextPrimary,
+                    active = showHistogramOverlay,
+                    onClick = onToggleHistogramOverlay
                 )
+
+                // Split Compare Toggle
+                HudIconPillButton(
+                    icon = Icons.Rounded.Compare,
+                    contentDescription = stringResource(R.string.action_compare),
+                    tint = if (compareSplitEnabled) StudioColors.ElectricCyan else StudioColors.TextPrimary,
+                    active = compareSplitEnabled,
+                    onClick = onToggleCompare
+                )
+
+                // Hold-to-Compare indicator & tactile press-and-hold trigger
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(
+                            if (holdOriginal) StudioColors.WarningAmberContainer else Color.Transparent
+                        )
+                        .pointerInput(Unit) {
+                            detectTapGestures(
+                                onPress = {
+                                    onHoldOriginalChange(true)
+                                    try {
+                                        tryAwaitRelease()
+                                    } finally {
+                                        onHoldOriginalChange(false)
+                                    }
+                                }
+                            )
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Visibility,
+                        contentDescription = stringResource(R.string.action_hold_original),
+                        tint = if (holdOriginal) StudioColors.WarningAmber else StudioColors.TextPrimary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+
+                // Mute / Unmute
+                HudIconPillButton(
+                    icon = if (isMuted) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp,
+                    contentDescription = stringResource(if (isMuted) R.string.action_unmute else R.string.action_mute),
+                    tint = if (isMuted) StudioColors.DestructiveRed else StudioColors.TextPrimary,
+                    active = isMuted,
+                    activeContainer = StudioColors.DestructiveRedContainer,
+                    onClick = onToggleMute
+                )
+
+                // Capture Frame -> Photos
+                Box(
+                    modifier = Modifier.size(44.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (isCapturingFrame) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.dp,
+                            color = StudioColors.ElectricCyan
+                        )
+                    } else {
+                        HudIconPillButton(
+                            icon = Icons.Rounded.PhotoCamera,
+                            contentDescription = stringResource(R.string.action_extract_frame),
+                            tint = StudioColors.TextPrimary,
+                            active = false,
+                            onClick = onExtractFrameToImage
+                        )
+                    }
+                }
             }
         }
 
-        // Live Luma / Exposure Meter Bar
-        if (liveLumaReading != null) {
-            LiveLumaExposureMeter(reading = liveLumaReading)
-        }
-
-        // Transport bar: Play/Pause + Scrubber + Mute + Split Compare + Hold Original
+        // Dedicated Full-Width Precision Scrubber Row (48dp Play/Pause + Cyan Scrubber + LTR Timestamps)
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .background(StudioColors.CardSurface)
+                .border(1.dp, StudioColors.BorderSubtle, RoundedCornerShape(14.dp))
+                .padding(horizontal = 8.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             IconButton(
                 onClick = {
                     if (player.isPlaying) player.pause() else player.play()
                 },
                 modifier = Modifier
-                    .size(36.dp)
+                    .size(48.dp)
                     .clip(CircleShape)
-                    .background(ChromaColors.SurfaceElevated)
+                    .background(StudioColors.ElevatedSurface)
             ) {
                 Icon(
                     imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                     contentDescription = stringResource(
                         if (isPlaying) R.string.action_pause else R.string.action_play
                     ),
-                    tint = ChromaColors.CyanAccent,
-                    modifier = Modifier.size(20.dp)
+                    tint = StudioColors.ElectricCyan,
+                    modifier = Modifier.size(24.dp)
                 )
             }
 
-            Text(
-                text = formatTimeMs(currentPosMs),
-                style = MaterialTheme.typography.labelSmall,
-                color = ChromaColors.TextSecondary
-            )
-
-            Slider(
-                value = if (durationMs > 0L) (currentPosMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) else 0f,
-                onValueChange = { fraction ->
-                    if (durationMs > 0L) {
-                        player.seekTo((fraction * durationMs).toLong())
-                    }
-                },
-                modifier = Modifier.weight(1f),
-                colors = SliderDefaults.colors(
-                    thumbColor = ChromaColors.CyanAccent,
-                    activeTrackColor = ChromaColors.CyanAccent,
-                    inactiveTrackColor = ChromaColors.BorderSubtle
-                )
-            )
-
-            Text(
-                text = formatTimeMs(durationMs),
-                style = MaterialTheme.typography.labelSmall,
-                color = ChromaColors.TextMuted
-            )
-
-            IconButton(
-                onClick = onToggleMute,
-                modifier = Modifier
-                    .size(34.dp)
-                    .clip(CircleShape)
-                    .background(ChromaColors.SurfaceElevated)
-            ) {
-                Icon(
-                    imageVector = if (isMuted) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp,
-                    contentDescription = stringResource(
-                        if (isMuted) R.string.action_unmute else R.string.action_mute
-                    ),
-                    tint = if (isMuted) ChromaColors.RoseAccent else ChromaColors.TextSecondary,
-                    modifier = Modifier.size(17.dp)
+            Column(modifier = Modifier.weight(1f)) {
+                Slider(
+                    value = if (durationMs > 0L) (currentPosMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) else 0f,
+                    onValueChange = { fraction ->
+                        if (durationMs > 0L) {
+                            player.seekTo((fraction * durationMs).toLong())
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = SliderDefaults.colors(
+                        thumbColor = StudioColors.ElectricCyan,
+                        activeTrackColor = StudioColors.ElectricCyan,
+                        inactiveTrackColor = StudioColors.BorderSubtle
+                    )
                 )
             }
 
-            FilledIconToggleButton(
-                checked = compareSplitEnabled,
-                onCheckedChange = { onToggleCompare() },
-                modifier = Modifier.size(34.dp),
-                colors = IconButtonDefaults.filledIconToggleButtonColors(
-                    containerColor = ChromaColors.SurfaceElevated,
-                    contentColor = ChromaColors.TextSecondary,
-                    checkedContainerColor = ChromaColors.CyanMuted,
-                    checkedContentColor = ChromaColors.CyanAccent
-                )
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Compare,
-                    contentDescription = stringResource(R.string.action_compare),
-                    modifier = Modifier.size(17.dp)
-                )
-            }
-
+            // Strictly LTR-isolated tabular timestamp (`00:02 / 00:15`)
             Box(
                 modifier = Modifier
-                    .size(34.dp)
-                    .clip(CircleShape)
-                    .background(
-                        if (holdOriginal) ChromaColors.AmberMuted else ChromaColors.SurfaceElevated
-                    )
-                    .pointerInput(Unit) {
-                        detectTapGestures(
-                            onPress = {
-                                onHoldOriginalChange(true)
-                                tryAwaitRelease()
-                                onHoldOriginalChange(false)
-                            }
-                        )
-                    },
-                contentAlignment = Alignment.Center
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(StudioColors.ObsidianDeep)
+                    .border(1.dp, StudioColors.BorderSubtle, RoundedCornerShape(8.dp))
+                    .padding(horizontal = 8.dp, vertical = 5.dp)
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.Visibility,
-                    contentDescription = stringResource(R.string.action_hold_original),
-                    tint = if (holdOriginal) ChromaColors.AmberAccent else ChromaColors.TextSecondary,
-                    modifier = Modifier.size(17.dp)
+                LtrText(
+                    text = "${formatTimeMs(currentPosMs)} / ${formatTimeMs(durationMs)}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = StudioColors.TextPrimary
                 )
             }
         }
+    }
+}
 
-        // Quick Pro Tools Strip: Live Scope Toggle + Extract Frame to Image Studio
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            OutlinedButton(
-                onClick = onToggleHistogramOverlay,
-                modifier = Modifier.weight(1f),
-                shape = RoundedCornerShape(10.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.BarChart,
-                    contentDescription = null,
-                    tint = if (showHistogramOverlay) ChromaColors.CyanAccent else ChromaColors.TextSecondary,
-                    modifier = Modifier.size(16.dp)
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                    text = stringResource(R.string.action_histogram_overlay),
-                    color = if (showHistogramOverlay) ChromaColors.CyanAccent else ChromaColors.TextPrimary,
-                    maxLines = 1
-                )
-            }
-
-            OutlinedButton(
-                onClick = onExtractFrameToImage,
-                enabled = !isCapturingFrame,
-                modifier = Modifier.weight(1f),
-                shape = RoundedCornerShape(10.dp)
-            ) {
-                if (isCapturingFrame) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(15.dp),
-                        strokeWidth = 2.dp,
-                        color = ChromaColors.CyanAccent
-                    )
-                } else {
-                    Icon(
-                        imageVector = Icons.Rounded.PhotoCamera,
-                        contentDescription = null,
-                        tint = ChromaColors.AmberAccent,
-                        modifier = Modifier.size(16.dp)
-                    )
-                }
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                    text = stringResource(R.string.action_extract_frame),
-                    maxLines = 1
-                )
-            }
-        }
+@Composable
+private fun HudIconPillButton(
+    icon: ImageVector,
+    contentDescription: String,
+    tint: Color,
+    active: Boolean,
+    onClick: () -> Unit,
+    activeContainer: Color = StudioColors.ElectricCyanContainer
+) {
+    IconButton(
+        onClick = onClick,
+        modifier = Modifier
+            .size(44.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(if (active) activeContainer else Color.Transparent)
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = tint,
+            modifier = Modifier.size(20.dp)
+        )
     }
 }
 
@@ -410,5 +448,5 @@ private fun formatTimeMs(ms: Long): String {
     val totalSec = (ms / 1000L).coerceAtLeast(0L)
     val minutes = totalSec / 60L
     val seconds = totalSec % 60L
-    return String.format(java.util.Locale.US, "%02d:%02d", minutes, seconds)
+    return String.format(Locale.US, "%02d:%02d", minutes, seconds)
 }

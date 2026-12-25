@@ -50,13 +50,14 @@ import androidx.compose.ui.unit.dp
 import com.chromapro.studio.R
 import com.chromapro.studio.model.ExportConfig
 import com.chromapro.studio.model.ImagePreviewComparison
-import com.chromapro.studio.ui.theme.ChromaColors
+import com.chromapro.studio.ui.theme.StudioColors
+import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
  * Interactive Before/After Split-Screen Image Comparator with synchronized Pinch-to-Zoom (1x–5x)
- * and Pan between Original and Compressed previews, plus live size/resolution/savings HUD.
+ * and Pan between Original and Compressed previews, plus BiDi-safe LTR size/resolution/savings HUD.
  */
 @Composable
 fun ZoomableImageCompareViewport(
@@ -72,6 +73,7 @@ fun ZoomableImageCompareViewport(
     var viewportWidthPx by remember { mutableFloatStateOf(1f) }
     var viewportHeightPx by remember { mutableFloatStateOf(1f) }
     val density = LocalDensity.current
+    val glassBg = StudioColors.ObsidianDeep.copy(alpha = 0.74f)
 
     Column(
         modifier = modifier.fillMaxWidth(),
@@ -81,9 +83,9 @@ fun ZoomableImageCompareViewport(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(4f / 3f)
-                .clip(RoundedCornerShape(16.dp))
+                .clip(RoundedCornerShape(18.dp))
                 .background(Color.Black)
-                .border(1.dp, ChromaColors.BorderSubtle, RoundedCornerShape(16.dp))
+                .border(1.dp, StudioColors.BorderSubtle, RoundedCornerShape(18.dp))
                 .clipToBounds()
                 .onSizeChanged {
                     viewportWidthPx = it.width.toFloat().coerceAtLeast(1f)
@@ -127,7 +129,7 @@ fun ZoomableImageCompareViewport(
                         translationY = offsetY
                     )
 
-                // Right side (full layer): Compressed / Enhanced Output
+                // Full layer: Compressed / Enhanced Output
                 Image(
                     bitmap = compImage,
                     contentDescription = stringResource(R.string.badge_after),
@@ -135,7 +137,7 @@ fun ZoomableImageCompareViewport(
                     modifier = transformModifier
                 )
 
-                // Left side clipped cleanly at splitPosition: Original Untouched Photo
+                // Clipped left side: Original Untouched Photo
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -158,7 +160,7 @@ fun ZoomableImageCompareViewport(
                     )
                 }
 
-                // Vertical cyan divider line + tactile drag handle
+                // Vertical Electric Cyan divider line + tactile 44dp drag handle
                 val dividerX = (splitPosition.coerceIn(0.05f, 0.95f) * viewportWidthPx).roundToInt()
                 val handleZoneHalfPx = with(density) { 22.dp.toPx() }.roundToInt()
 
@@ -168,7 +170,7 @@ fun ZoomableImageCompareViewport(
                         .offset { IntOffset(dividerX - 1, 0) }
                         .width(2.dp)
                         .fillMaxHeight()
-                        .background(ChromaColors.CyanAccent)
+                        .background(StudioColors.ElectricCyan)
                 )
 
                 Box(
@@ -189,14 +191,14 @@ fun ZoomableImageCompareViewport(
                         modifier = Modifier
                             .size(32.dp)
                             .clip(CircleShape)
-                            .background(ChromaColors.Obsidian.copy(alpha = 0.88f))
-                            .border(1.5.dp, ChromaColors.CyanAccent, CircleShape),
+                            .background(StudioColors.ObsidianDeep.copy(alpha = 0.88f))
+                            .border(1.5.dp, StudioColors.ElectricCyan, CircleShape),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Code,
                             contentDescription = null,
-                            tint = ChromaColors.CyanAccent,
+                            tint = StudioColors.ElectricCyan,
                             modifier = Modifier.size(16.dp)
                         )
                     }
@@ -204,22 +206,27 @@ fun ZoomableImageCompareViewport(
 
                 StudioBadge(
                     text = stringResource(R.string.badge_before),
-                    accent = ChromaColors.TextPrimary,
+                    accent = StudioColors.TextPrimary,
+                    containerColor = glassBg,
                     modifier = Modifier
                         .align(Alignment.TopStart)
                         .padding(10.dp)
                 )
                 StudioBadge(
-                    text = "${stringResource(R.string.badge_after)} (${preview.actualFormat.label} Q${preview.usedQuality})",
-                    accent = ChromaColors.CyanAccent,
+                    text = "${preview.actualFormat.label} • Q${preview.usedQuality}",
+                    accent = StudioColors.ElectricCyan,
+                    isLtr = true,
+                    containerColor = glassBg,
                     modifier = Modifier
                         .align(Alignment.TopEnd)
                         .padding(10.dp)
                 )
                 if (scale > 1.05f) {
                     StudioBadge(
-                        text = String.format(java.util.Locale.US, "%.1fx", scale),
-                        accent = ChromaColors.AmberAccent,
+                        text = String.format(Locale.US, "%.1fx", scale),
+                        accent = StudioColors.WarningAmber,
+                        isLtr = true,
+                        containerColor = glassBg,
                         modifier = Modifier
                             .align(Alignment.BottomEnd)
                             .padding(10.dp)
@@ -233,7 +240,8 @@ fun ZoomableImageCompareViewport(
                         .align(Alignment.BottomCenter)
                         .padding(bottom = 10.dp)
                         .clip(RoundedCornerShape(20.dp))
-                        .background(ChromaColors.Obsidian.copy(alpha = 0.85f))
+                        .background(glassBg)
+                        .border(1.dp, StudioColors.BorderSubtle, RoundedCornerShape(20.dp))
                         .padding(horizontal = 12.dp, vertical = 6.dp)
                 ) {
                     Row(
@@ -243,58 +251,64 @@ fun ZoomableImageCompareViewport(
                         CircularProgressIndicator(
                             modifier = Modifier.size(14.dp),
                             strokeWidth = 2.dp,
-                            color = ChromaColors.CyanAccent
+                            color = StudioColors.ElectricCyan
                         )
                         Text(
                             text = stringResource(R.string.img_building_preview),
                             style = MaterialTheme.typography.labelSmall,
-                            color = ChromaColors.TextPrimary
+                            color = StudioColors.TextPrimary
                         )
                     }
                 }
             }
         }
 
-        // Live Original vs Compressed Size, Resolution & Savings Readout
+        // BiDi-safe Original vs Compressed Size, Resolution & Savings Readout
         if (preview != null) {
             val savedPct = preview.savingsPercent
-            val savingsColor = if (savedPct >= 0) ChromaColors.EmeraldAccent else ChromaColors.AmberAccent
-            val savingsLabel = if (savedPct >= 0) {
-                stringResource(R.string.img_saved_badge, savedPct)
-            } else {
-                stringResource(R.string.img_grew_badge, abs(savedPct))
-            }
+            val isSaved = savedPct >= 0
+            val savingsColor = if (isSaved) StudioColors.SuccessGreen else StudioColors.WarningAmber
+            val savingsBg = if (isSaved) StudioColors.SuccessGreenContainer else StudioColors.WarningAmberContainer
+            val savingsBadgeText = if (isSaved) "-$savedPct%" else "+${abs(savedPct)}%"
 
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(ChromaColors.SurfaceCard)
-                    .border(1.dp, ChromaColors.BorderSubtle, RoundedCornerShape(12.dp))
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(StudioColors.CardSurface)
+                    .border(1.dp, StudioColors.BorderSubtle, RoundedCornerShape(14.dp))
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Column {
-                    Text(
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    LtrText(
                         text = "${ExportConfig.formatBytes(preview.originalSizeBytes)} → ${ExportConfig.formatBytes(preview.compressedSizeBytes)}",
                         style = MaterialTheme.typography.labelLarge,
-                        color = ChromaColors.TextPrimary
+                        color = StudioColors.TextPrimary
                     )
-                    Text(
+                    LtrText(
                         text = "${preview.originalWidth}×${preview.originalHeight} → ${preview.outputWidth}×${preview.outputHeight} • ${preview.actualFormat.label}",
                         style = MaterialTheme.typography.labelSmall,
-                        color = ChromaColors.TextSecondary
+                        color = StudioColors.TextSecondary
                     )
                 }
-                StudioBadge(text = savingsLabel, accent = savingsColor)
+                StudioBadge(
+                    text = savingsBadgeText,
+                    accent = savingsColor,
+                    isLtr = true,
+                    containerColor = savingsBg
+                )
             }
 
             if (!preview.fallbackNote.isNullOrBlank()) {
                 Text(
                     text = preview.fallbackNote,
                     style = MaterialTheme.typography.bodySmall,
-                    color = ChromaColors.AmberAccent
+                    color = StudioColors.WarningAmber
                 )
             }
         }
@@ -302,7 +316,7 @@ fun ZoomableImageCompareViewport(
         Text(
             text = stringResource(R.string.img_zoom_hint),
             style = MaterialTheme.typography.labelSmall,
-            color = ChromaColors.TextMuted
+            color = StudioColors.TextMuted
         )
     }
 }

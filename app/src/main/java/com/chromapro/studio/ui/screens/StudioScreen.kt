@@ -9,6 +9,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -34,10 +35,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.ContentCopy
-import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.IosShare
-import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.MovieCreation
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.QueuePlayNext
@@ -48,6 +48,7 @@ import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -101,16 +102,21 @@ import com.chromapro.studio.ui.components.ExportBottomSheet
 import com.chromapro.studio.ui.components.GradingControlsPanel
 import com.chromapro.studio.ui.components.HistoryTab
 import com.chromapro.studio.ui.components.ImageStudioTab
+import com.chromapro.studio.ui.components.LtrText
+import com.chromapro.studio.ui.components.QuickRecentExportsStrip
 import com.chromapro.studio.ui.components.SettingsDialog
+import com.chromapro.studio.ui.components.StreamSpecsDialog
 import com.chromapro.studio.ui.components.StudioBrandEmblem
 import com.chromapro.studio.ui.components.StudioEmptyStateCard
 import com.chromapro.studio.ui.components.StudioErrorBanner
 import com.chromapro.studio.ui.components.StudioLoadingCard
+import com.chromapro.studio.ui.components.StudioPrivacyBadge
 import com.chromapro.studio.ui.components.StudioSnackbarHost
-import com.chromapro.studio.ui.components.TechnicalMetadataRow
 import com.chromapro.studio.ui.components.VideoPreviewViewport
 import com.chromapro.studio.ui.theme.StudioColors
 import com.chromapro.studio.ui.theme.StudioTextStyles
+import kotlin.math.min
+import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -181,6 +187,8 @@ fun StudioScreen(
     val isInPhotoEditor = state.homeTab == HomeTab.IMAGES && state.imageStudio.selectedImages.isNotEmpty()
     val showBottomBar = !isInVideoEditor && !isInPhotoEditor && !state.showSettingsDialog
 
+    var showStreamSpecsDialog by remember { mutableStateOf(false) }
+
     val activeQueueCount = remember(state.queueSnapshot) {
         state.queueSnapshot.items.count {
             it.status == QueueItemStatus.QUEUED || it.status == QueueItemStatus.RUNNING
@@ -211,7 +219,8 @@ fun StudioScreen(
     }
 
     // Hardware & Predictive Back handling across overlays, editors, and tabs
-    val interceptBack = state.isExportPreviewMode ||
+    val interceptBack = showStreamSpecsDialog ||
+        state.isExportPreviewMode ||
         state.showExportSheet ||
         state.showSettingsDialog ||
         isInVideoEditor ||
@@ -220,6 +229,7 @@ fun StudioScreen(
 
     BackHandler(enabled = interceptBack) {
         when {
+            showStreamSpecsDialog -> showStreamSpecsDialog = false
             state.isExportPreviewMode -> onExitExportPreview(false)
             state.showExportSheet -> onDismissExport()
             state.showSettingsDialog -> onDismissSettings()
@@ -250,6 +260,14 @@ fun StudioScreen(
         state.customPresets.filter { it.kind == PresetKind.IMAGE }
     }
 
+    val streamSummaryPill = remember(state.analysisResult) {
+        state.analysisResult?.metadata?.let { meta ->
+            val shortEdge = min(meta.displayWidth, meta.displayHeight)
+            val fps = meta.frameRate.roundToInt().coerceAtLeast(1)
+            "${shortEdge}p • ${fps}fps"
+        }
+    }
+
     Scaffold(
         containerColor = StudioColors.ObsidianDeep,
         contentWindowInsets = WindowInsets.safeDrawing,
@@ -264,11 +282,12 @@ fun StudioScreen(
                 when {
                     isInVideoEditor -> {
                         VideoEditorTopBar(
-                            title = state.analysisResult?.metadata?.displayName
-                                ?: stringResource(R.string.app_name),
+                            specSummaryPill = streamSummaryPill,
                             canExport = state.analysisResult != null,
                             onBack = onExitVideoEditor,
-                            onPickVideo = onPickVideo,
+                            onOpenSpecs = {
+                                if (state.analysisResult != null) showStreamSpecsDialog = true
+                            },
                             onOpenExport = onOpenExport
                         )
                     }
@@ -345,11 +364,16 @@ fun StudioScreen(
                             primaryActionLabel = stringResource(R.string.action_import_video),
                             primaryActionIcon = Icons.Rounded.VideoLibrary,
                             onPrimaryAction = onPickVideo,
-                            modifier = Modifier.padding(top = 12.dp),
-                            footnoteText = stringResource(R.string.empty_privacy_note),
-                            footnoteIcon = Icons.Rounded.Lock,
-                            footnoteTint = StudioColors.SuccessGreen
+                            modifier = Modifier.padding(top = 6.dp)
                         )
+
+                        QuickRecentExportsStrip(
+                            entries = state.exportHistory,
+                            onOpenEntry = onOpenMedia,
+                            onViewAll = { onSelectHomeTab(HomeTab.HISTORY) }
+                        )
+
+                        StudioPrivacyBadge()
                     } else {
                         if (state.isExportPreviewMode) {
                             Column(
@@ -426,13 +450,10 @@ fun StudioScreen(
                             StudioLoadingCard(message = stringResource(R.string.analyzing_video))
                         }
 
-                        state.analysisResult?.let { analysis ->
-                            TechnicalMetadataRow(metadata = analysis.metadata)
-                        }
-
                         if (!state.isExportPreviewMode) {
                             GradingControlsPanel(
                                 state = state,
+                                liveLumaReading = liveLumaReading,
                                 onSelectTab = onSelectTab,
                                 onRunAiGrade = onRunAiGrade,
                                 onRunOfflineGrade = onRunOfflineGrade,
@@ -456,6 +477,7 @@ fun StudioScreen(
                     ImageStudioTab(
                         state = state.imageStudio,
                         customImagePresets = customImagePresets,
+                        recentHistory = state.exportHistory,
                         onPickImages = onPickImages,
                         onSelectActiveIndex = onSelectActiveImageIndex,
                         onUpdateConfig = onUpdateImageConfig,
@@ -466,7 +488,9 @@ fun StudioScreen(
                         onApplyCustomPreset = onApplyCustomPreset,
                         onDeleteCustomPreset = onDeleteCustomPreset,
                         onStartOptimizeQueue = onStartImageOptimizeQueue,
-                        onShareUris = onShareMultipleImages
+                        onShareUris = onShareMultipleImages,
+                        onOpenRecentMedia = onOpenMedia,
+                        onViewAllHistory = { onSelectHomeTab(HomeTab.HISTORY) }
                     )
                 }
 
@@ -486,6 +510,21 @@ fun StudioScreen(
             }
 
             Spacer(modifier = Modifier.height(16.dp))
+        }
+    }
+
+    // Stream Specifications modal triggered by tapping the Editor Top Bar spec pill
+    if (showStreamSpecsDialog) {
+        val meta = state.analysisResult?.metadata
+        if (meta != null) {
+            StreamSpecsDialog(
+                metadata = meta,
+                exportConfig = state.exportConfig,
+                aspectRatio = state.aspectRatio,
+                effectiveDurationMs = state.trimRange.effectiveDurationMs(meta.durationMs),
+                onChangeVideo = onPickVideo,
+                onDismiss = { showStreamSpecsDialog = false }
+            )
         }
     }
 
@@ -558,10 +597,11 @@ fun StudioScreen(
                         .padding(12.dp)
                 ) {
                     SelectionContainer {
-                        Text(
+                        LtrText(
                             text = state.exportErrorDialogDetails,
                             style = MaterialTheme.typography.labelSmall,
-                            color = StudioColors.TextPrimary
+                            color = StudioColors.TextPrimary,
+                            maxLines = 24
                         )
                     }
                 }
@@ -621,10 +661,11 @@ fun StudioScreen(
                         .padding(12.dp)
                 ) {
                     SelectionContainer {
-                        Text(
+                        LtrText(
                             text = state.lastCrashLog,
                             style = MaterialTheme.typography.labelSmall,
-                            color = StudioColors.TextPrimary
+                            color = StudioColors.TextPrimary,
+                            maxLines = 200
                         )
                     }
                 }
@@ -702,9 +743,10 @@ private fun HomeHubTopBar(
                                 containerColor = StudioColors.ElectricCyan,
                                 contentColor = StudioColors.OnElectricCyan
                             ) {
-                                Text(
+                                LtrText(
                                     text = activeQueueCount.toString(),
-                                    style = StudioTextStyles.TabularMetricSmall
+                                    style = StudioTextStyles.TabularMetricSmall,
+                                    color = StudioColors.OnElectricCyan
                                 )
                             }
                         }
@@ -738,18 +780,24 @@ private fun HomeHubTopBar(
     )
 }
 
+/**
+ * Minimal Video Editor Top Bar:
+ * - Start: 48dp Back button
+ * - Center: Tappable LTR-isolated technical summary pill (e.g. `1080p • 60fps`) opening StreamSpecsDialog
+ * - End: High-contrast Electric Cyan Export CTA with rounded vector icon
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun VideoEditorTopBar(
-    title: String,
+    specSummaryPill: String?,
     canExport: Boolean,
     onBack: () -> Unit,
-    onPickVideo: () -> Unit,
+    onOpenSpecs: () -> Unit,
     onOpenExport: () -> Unit
 ) {
-    TopAppBar(
+    CenterAlignedTopAppBar(
         windowInsets = WindowInsets(0, 0, 0, 0),
-        colors = TopAppBarDefaults.topAppBarColors(
+        colors = TopAppBarDefaults.centerAlignedTopAppBarColors(
             containerColor = StudioColors.ObsidianDeep,
             titleContentColor = StudioColors.TextPrimary
         ),
@@ -766,25 +814,39 @@ private fun VideoEditorTopBar(
             }
         },
         title = {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleMedium,
-                color = StudioColors.TextPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        },
-        actions = {
-            IconButton(
-                onClick = onPickVideo,
-                modifier = Modifier.size(48.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.FolderOpen,
-                    contentDescription = stringResource(R.string.action_change_video),
-                    tint = StudioColors.TextSecondary
+            if (!specSummaryPill.isNullOrBlank()) {
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(StudioColors.CardSurface)
+                        .border(1.dp, StudioColors.BorderSubtle, RoundedCornerShape(20.dp))
+                        .clickable(onClick = onOpenSpecs)
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    LtrText(
+                        text = specSummaryPill,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = StudioColors.TextPrimary
+                    )
+                    Icon(
+                        imageVector = Icons.Rounded.Info,
+                        contentDescription = stringResource(R.string.specs_dialog_title),
+                        tint = StudioColors.ElectricCyan,
+                        modifier = Modifier.size(14.dp)
+                    )
+                }
+            } else {
+                Text(
+                    text = stringResource(R.string.app_name),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = StudioColors.TextPrimary,
+                    maxLines = 1
                 )
             }
+        },
+        actions = {
             Button(
                 onClick = onOpenExport,
                 enabled = canExport,
@@ -803,7 +865,7 @@ private fun VideoEditorTopBar(
                     contentDescription = null,
                     modifier = Modifier.size(16.dp)
                 )
-                Spacer(modifier = Modifier.width(4.dp))
+                Spacer(modifier = Modifier.width(5.dp))
                 Text(
                     text = stringResource(R.string.action_export),
                     style = MaterialTheme.typography.labelLarge,
@@ -862,9 +924,10 @@ private fun PhotoEditorTopBar(
                                 containerColor = StudioColors.ElectricCyan,
                                 contentColor = StudioColors.OnElectricCyan
                             ) {
-                                Text(
+                                LtrText(
                                     text = activeQueueCount.toString(),
-                                    style = StudioTextStyles.TabularMetricSmall
+                                    style = StudioTextStyles.TabularMetricSmall,
+                                    color = StudioColors.OnElectricCyan
                                 )
                             }
                         }
@@ -972,9 +1035,10 @@ private fun StudioBottomNavigationBar(
                                     containerColor = StudioColors.ElectricCyan,
                                     contentColor = StudioColors.OnElectricCyan
                                 ) {
-                                    Text(
+                                    LtrText(
                                         text = activeQueueCount.toString(),
-                                        style = StudioTextStyles.TabularMetricSmall
+                                        style = StudioTextStyles.TabularMetricSmall,
+                                        color = StudioColors.OnElectricCyan
                                     )
                                 }
                             }

@@ -24,8 +24,7 @@ enum class StudioTab {
     AI_BRAIN,
     COLOR_TONE,
     LUTS_PRESETS,
-    TRIM_AUDIO,
-    FRAMING
+    TRIM_AUDIO
 }
 
 enum class AppLanguage(val tag: String) {

@@ -212,4 +212,29 @@
     <string name="lang_english">English (LTR)</string>
     <string name="lang_arabic">العربية (RTL)</string>
     <string name="settings_version_footer">H Converter v%1$s</string>
+    <string name="settings_version_build">H Converter v%1$s • Build %2$d</string>
+    <string name="settings_connection_title">Gemini AI Connection</string>
+    <string name="settings_status_connected">Connected</string>
+    <string name="settings_status_offline">Offline</string>
+    <string name="settings_model_presets">Quick Models</string>
+    <string name="settings_model_custom">Custom Model ID</string>
+
+    <!-- Phase 2 Pro Studio additions -->
+    <string name="quick_recent_title">Quick Recent</string>
+    <string name="action_view_all">View All</string>
+    <string name="privacy_badge_compact">100% On-Device • Full media never leaves your phone</string>
+    <string name="img_quick_format_title">Quick Format</string>
+    <string name="specs_dialog_title">Stream Specifications</string>
+    <string name="specs_resolution">Resolution</string>
+    <string name="specs_frame_rate">Frame Rate</string>
+    <string name="specs_color_space">Dynamic Range</string>
+    <string name="specs_bitrate">Source Bitrate</string>
+    <string name="specs_duration">Duration</string>
+    <string name="specs_file_size">Source Size</string>
+    <string name="specs_est_export">Est. Export Size</string>
+    <string name="specs_avg_luma">Average Luma</string>
+    <string name="history_delete_title">Delete History Item?</string>
+    <string name="history_delete_message">Remove \"%1$s\" from H Converter history? Your saved file in Gallery will not be deleted.</string>
+    <string name="history_clear_title">Clear Export History?</string>
+    <string name="history_clear_message">This removes the recent exports list inside H Converter. Your saved files in Gallery remain untouched.</string>
 </resources>
