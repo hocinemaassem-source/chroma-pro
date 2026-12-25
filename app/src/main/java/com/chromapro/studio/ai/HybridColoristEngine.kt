@@ -5,6 +5,7 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import com.chromapro.studio.model.ColorGradingParams
 import com.chromapro.studio.model.GradingSource
+import com.chromapro.studio.model.HistogramStats
 import com.chromapro.studio.model.VideoAnalysisResult
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -16,9 +17,9 @@ data class HybridGradeResult(
 )
 
 /**
- * Coordinates the Hybrid AI Brain:
- * 1. When online + API key present + keyframes available -> Gemini 2.5 Flash Structured JSON
- * 2. When offline, missing API key, forceOffline=true, or API error -> Offline Histogram Auto-Enhancement
+ * Coordinates the Hybrid AI Brain for both Video Color Grading and Photo Auto-Tune:
+ * 1. Online + API key present -> Google AI Studio (Header Auth) with editable model
+ * 2. Offline / missing API key / forceOffline / API error -> Local Offline Histogram Auto-Enhancement
  */
 class HybridColoristEngine(
     private val context: Context,
@@ -29,45 +30,35 @@ class HybridColoristEngine(
         analysis: VideoAnalysisResult,
         apiKey: String?,
         isArabic: Boolean,
+        modelId: String = GeminiColoristClient.DEFAULT_MODEL_ID,
         forceOffline: Boolean = false
     ): HybridGradeResult = withContext(Dispatchers.IO) {
         if (forceOffline) {
-            return@withContext runOffline(analysis, isArabic, fallbackReason = null)
+            return@withContext runOffline(analysis.histogramStats, analysis.metadata.isHdr, isArabic, null)
         }
 
         val key = apiKey?.trim().orEmpty()
         if (key.isEmpty()) {
-            val reason = if (isArabic) {
-                "لم يتم إدخال مفتاح Gemini API"
-            } else {
-                "No Gemini API key configured"
-            }
-            return@withContext runOffline(analysis, isArabic, fallbackReason = reason)
+            val reason = if (isArabic) "لم يتم إدخال مفتاح Gemini API" else "No Gemini API key configured"
+            return@withContext runOffline(analysis.histogramStats, analysis.metadata.isHdr, isArabic, reason)
         }
 
         if (!isNetworkAvailable()) {
-            val reason = if (isArabic) {
-                "الجهاز غير متصل بالإنترنت"
-            } else {
-                "Device is offline"
-            }
-            return@withContext runOffline(analysis, isArabic, fallbackReason = reason)
+            val reason = if (isArabic) "الجهاز غير متصل بالإنترنت" else "Device is offline"
+            return@withContext runOffline(analysis.histogramStats, analysis.metadata.isHdr, isArabic, reason)
         }
 
         if (analysis.keyframes.isEmpty()) {
-            val reason = if (isArabic) {
-                "تعذر استخراج إطارات للمعاينة"
-            } else {
-                "No keyframes extracted"
-            }
-            return@withContext runOffline(analysis, isArabic, fallbackReason = reason)
+            val reason = if (isArabic) "تعذر استخراج إطارات للمعاينة" else "No keyframes extracted"
+            return@withContext runOffline(analysis.histogramStats, analysis.metadata.isHdr, isArabic, reason)
         }
 
         return@withContext try {
             val geminiParams = geminiClient.requestColorGrade(
                 apiKey = key,
                 analysis = analysis,
-                isArabic = isArabic
+                isArabic = isArabic,
+                modelId = modelId
             )
             HybridGradeResult(
                 params = geminiParams,
@@ -76,18 +67,65 @@ class HybridColoristEngine(
             )
         } catch (t: Throwable) {
             val briefError = t.message?.take(90) ?: t.javaClass.simpleName
-            runOffline(analysis, isArabic, fallbackReason = briefError)
+            runOffline(analysis.histogramStats, analysis.metadata.isHdr, isArabic, briefError)
+        }
+    }
+
+    suspend fun autoTunePhoto(
+        thumbnailJpeg: ByteArray,
+        width: Int,
+        height: Int,
+        stats: HistogramStats,
+        apiKey: String?,
+        isArabic: Boolean,
+        modelId: String = GeminiColoristClient.DEFAULT_MODEL_ID,
+        forceOffline: Boolean = false
+    ): HybridGradeResult = withContext(Dispatchers.IO) {
+        if (forceOffline) {
+            return@withContext runOffline(stats, false, isArabic, null)
+        }
+
+        val key = apiKey?.trim().orEmpty()
+        if (key.isEmpty()) {
+            val reason = if (isArabic) "لم يتم إدخال مفتاح Gemini API" else "No Gemini API key configured"
+            return@withContext runOffline(stats, false, isArabic, reason)
+        }
+
+        if (!isNetworkAvailable()) {
+            val reason = if (isArabic) "الجهاز غير متصل بالإنترنت" else "Device is offline"
+            return@withContext runOffline(stats, false, isArabic, reason)
+        }
+
+        return@withContext try {
+            val geminiParams = geminiClient.requestPhotoAutoTune(
+                apiKey = key,
+                thumbnailJpeg = thumbnailJpeg,
+                width = width,
+                height = height,
+                stats = stats,
+                isArabic = isArabic,
+                modelId = modelId
+            )
+            HybridGradeResult(
+                params = geminiParams,
+                source = GradingSource.GEMINI_AI,
+                fallbackReason = null
+            )
+        } catch (t: Throwable) {
+            val briefError = t.message?.take(90) ?: t.javaClass.simpleName
+            runOffline(stats, false, isArabic, briefError)
         }
     }
 
     private fun runOffline(
-        analysis: VideoAnalysisResult,
+        stats: HistogramStats,
+        isHdr: Boolean,
         isArabic: Boolean,
         fallbackReason: String?
     ): HybridGradeResult {
         val localParams = OfflineHistogramAnalyzer.computeAutoGrade(
-            stats = analysis.histogramStats,
-            isHdr = analysis.metadata.isHdr,
+            stats = stats,
+            isHdr = isHdr,
             isArabic = isArabic
         )
         return HybridGradeResult(

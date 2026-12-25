@@ -1,14 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">CHROMA PRO</string>
-    <string name="studio_subtitle">Hybrid AI Color &amp; GPU Studio</string>
+    <string name="app_name">H converter</string>
+    <string name="studio_subtitle">AI Video &amp; Image Optimization Studio</string>
 
-    <!-- Top bar & actions -->
+    <!-- Bottom Navigation -->
+    <string name="nav_video">Video</string>
+    <string name="nav_images">Images</string>
+    <string name="nav_history">History</string>
+
+    <!-- Top bar & common actions -->
     <string name="action_import_video">Import Video</string>
     <string name="action_change_video">Change</string>
     <string name="action_export">Export</string>
-    <string name="action_settings">API &amp; Language</string>
-    <string name="action_language">Language</string>
+    <string name="action_settings">Settings</string>
     <string name="action_reset">Reset</string>
     <string name="action_ai_grade">AI Auto-Grade</string>
     <string name="action_offline_grade">Offline Auto</string>
@@ -22,7 +26,9 @@
     <string name="action_close">Close</string>
     <string name="action_save">Save</string>
     <string name="action_clear">Clear</string>
-    <string name="action_share">Share Video</string>
+    <string name="action_delete">Delete</string>
+    <string name="action_share">Share</string>
+    <string name="action_share_all">Share All</string>
     <string name="action_open_gallery">Open</string>
     <string name="action_test_key">Test Key</string>
     <string name="action_testing_key">Testing…</string>
@@ -30,17 +36,19 @@
     <string name="action_copied">Copied</string>
     <string name="action_preview_export">Preview Export</string>
     <string name="action_back_to_export">Export Options</string>
+    <string name="action_extract_frame">Frame → Image</string>
+    <string name="action_histogram_overlay">Live Scope</string>
 
-    <!-- Empty state -->
-    <string name="empty_title">Studio Ready</string>
-    <string name="empty_description">Select any video from your device to analyze exposure, run hybrid Gemini AI color grading, preview live GPU LUT shaders, and hardware-compress for social platforms.</string>
-    <string name="empty_privacy_note">Privacy-first: Only 1–3 downscaled keyframes (&lt;100KB) are sent to Gemini / Vertex AI. Full video stays 100% on-device.</string>
+    <!-- Empty state (Video) -->
+    <string name="empty_title">H converter Video Studio</string>
+    <string name="empty_description">Import any video for hybrid Gemini AI color grading, live OpenGL LUT shaders, trimming, audio extraction, framing, and smart hardware compression.</string>
+    <string name="empty_privacy_note">Privacy-first: Only 1–3 downscaled keyframes (&lt;100KB) are sent to Google AI Studio when using AI Auto-Grade. Full media stays 100% on-device.</string>
 
     <!-- Analysis & AI -->
     <string name="analyzing_video">Extracting keyframes &amp; technical metadata…</string>
-    <string name="grading_gemini">Gemini 3.5 Flash Lite analyzing color &amp; skin tones…</string>
+    <string name="grading_gemini">AI Colorist analyzing color &amp; skin tones…</string>
     <string name="grading_offline">Running local histogram auto-enhancement…</string>
-    <string name="source_gemini">Gemini 3.5 Flash Lite AI</string>
+    <string name="source_gemini">Google AI Studio</string>
     <string name="source_offline">Offline Histogram Engine</string>
     <string name="source_manual">Manual Studio Grade</string>
     <string name="fallback_notice">Fallback active: %1$s</string>
@@ -48,6 +56,7 @@
     <string name="badge_after">AFTER</string>
     <string name="badge_hdr">HDR → SDR Safe</string>
     <string name="badge_sdr">SDR</string>
+    <string name="badge_clip_warning">HIGHLIGHT CLIP</string>
     <string name="luma_label">Luma %1$d%%</string>
 
     <!-- Live Luma / Exposure Meter -->
@@ -56,10 +65,11 @@
     <string name="meter_balanced">Balanced</string>
     <string name="meter_hot">Hot Highlights</string>
 
-    <!-- Tabs -->
+    <!-- Video Tabs -->
     <string name="tab_ai">AI Brain</string>
     <string name="tab_color">Color &amp; Tone</string>
     <string name="tab_luts">LUTs &amp; Presets</string>
+    <string name="tab_trim_audio">Trim &amp; Audio</string>
     <string name="tab_framing">Framing</string>
 
     <!-- Sliders -->
@@ -82,15 +92,24 @@
     <string name="lut_warm_film">Warm Film</string>
     <string name="lut_clean_vlog">Clean Vlog</string>
     <string name="lut_moody_dark">Moody Dark</string>
-    <string name="lut_vibrant_hdr">Vibrant HDR</string>
+    <string name="lut_vibrant_hdr">Crisp HDR</string>
     <string name="lut_bw_noir">B&amp;W Noir</string>
 
     <!-- Custom User Presets -->
-    <string name="custom_presets_title">My Custom Presets</string>
+    <string name="custom_presets_title">My Saved Presets</string>
     <string name="action_save_preset">Save Preset</string>
-    <string name="custom_presets_empty">Save your current manual or AI grade to reuse on any future video.</string>
+    <string name="custom_presets_empty">Save your current slider combination to reuse on future media with one tap.</string>
     <string name="save_preset_dialog_title">Save Custom Preset</string>
     <string name="save_preset_hint">Preset name (e.g. Golden Desert)</string>
+
+    <!-- Trim & Audio -->
+    <string name="trim_section_title">Trim Start / End (Media3 Clipping)</string>
+    <string name="trim_range_label">Clip: %1$s → %2$s (%3$s)</string>
+    <string name="audio_section_title">Audio Track Options</string>
+    <string name="audio_keep">Keep Audio</string>
+    <string name="audio_mute_export">Mute Video</string>
+    <string name="audio_extract_only">Extract Audio (M4A)</string>
+    <string name="audio_extract_note">Exports audio track only as AAC M4A into Music/HConverter.</string>
 
     <!-- Aspect Ratio / Framing -->
     <string name="framing_title">Aspect Ratio &amp; Social Framing</string>
@@ -99,11 +118,40 @@
     <string name="ratio_reels">9:16 Reels / TikTok</string>
     <string name="ratio_youtube">16:9 YouTube</string>
     <string name="ratio_square">1:1 Square</string>
+    <string name="ratio_portrait">4:5 Portrait</string>
     <string name="framing_output_dims">Output frame: %1$dx%2$d</string>
+
+    <!-- Image Studio -->
+    <string name="img_empty_title">Pro Image Compressor &amp; Enhancer</string>
+    <string name="img_empty_desc">Pick a single photo or batch-select multiple images to compress into WebP, JPEG, HEIF, or PNG with quality-preserving clarity boost and zoomable before/after inspection.</string>
+    <string name="img_pick_photos">Pick Photo(s)</string>
+    <string name="img_add_more">Add / Change</string>
+    <string name="img_batch_count">%1$d photos selected</string>
+    <string name="img_format_title">Output Format</string>
+    <string name="img_mode_quality">Quality Slider</string>
+    <string name="img_mode_target_size">Target Max Size</string>
+    <string name="img_quality_label">Quality (%1$d%%)</string>
+    <string name="img_target_kb_label">Max Size (KB)</string>
+    <string name="img_resolution_title">Max Resolution</string>
+    <string name="img_custom_edge_label">Max Edge (%1$d px)</string>
+    <string name="img_enhance_title">Clarity &amp; Visual Boost</string>
+    <string name="img_clarity">Adaptive Clarity (%1$d%%)</string>
+    <string name="img_denoise">Light Denoise (%1$d%%)</string>
+    <string name="img_auto_balance">Auto Exposure &amp; Contrast</string>
+    <string name="img_auto_balance_intensity">Auto Balance Strength (%1$d%%)</string>
+    <string name="img_ai_autotune">AI Photo Auto-Tune</string>
+    <string name="img_strip_exif">Strip GPS &amp; Camera EXIF</string>
+    <string name="img_strip_exif_desc">Protects privacy and trims extra kilobytes (orientation is always preserved)</string>
+    <string name="img_zoom_hint">Pinch to zoom • Drag handle to compare • Double-tap to reset</string>
+    <string name="img_building_preview">Rendering compressed preview…</string>
+    <string name="img_save_single">Optimize &amp; Save to Pictures/HConverter</string>
+    <string name="img_save_batch">Optimize Batch (%1$d Photos)</string>
+    <string name="img_saved_badge">Saved %1$d%%</string>
+    <string name="img_grew_badge">+%1$d%%</string>
 
     <!-- Export Sheet & Foreground Service -->
     <string name="export_title">Hardware Export &amp; Smart Compression</string>
-    <string name="export_subtitle">GPU-rendered via Media3 Transformer • Original video is never modified</string>
+    <string name="export_subtitle">GPU-rendered via Media3 Transformer • Saved to Movies/HConverter</string>
     <string name="export_preset_master">Master Pro</string>
     <string name="export_preset_master_desc">Original resolution • High bitrate</string>
     <string name="export_preset_tiktok">TikTok / Reels / Shorts</string>
@@ -120,19 +168,33 @@
     <string name="export_codec">Hardware Codec</string>
     <string name="export_estimated_size">Estimated output: ~%1$s</string>
     <string name="export_start">Start Hardware Export</string>
-    <string name="export_in_progress">Encoding on GPU/Hardware… %1$d%%</string>
-    <string name="export_saving">Saving to Movies/ChromaPro…</string>
+    <string name="export_start_audio">Extract Audio (M4A)</string>
+    <string name="export_add_to_queue">Queue Export</string>
+    <string name="export_in_progress">Processing on GPU/Hardware… %1$d%%</string>
+    <string name="export_saving">Saving to HConverter…</string>
     <string name="export_complete">Export Saved to Gallery</string>
     <string name="export_size_summary">Saved as %1$s (%2$s)</string>
     <string name="export_failed">Export failed: %1$s</string>
     <string name="export_error_dialog_title">Export Error Details</string>
     <string name="crash_dialog_title">Previous Crash Report</string>
     <string name="export_preview_banner">Export Preview Active — Reviewing final grade &amp; framing before saving</string>
-    <string name="export_notif_channel">Hardware Video Export</string>
-    <string name="export_notif_channel_desc">Shows live GPU encoding progress for CHROMA PRO exports</string>
+    <string name="export_notif_channel">H converter Export Queue</string>
+    <string name="export_notif_channel_desc">Shows live export progress for H converter videos and images</string>
+
+    <!-- History & Queue Tab -->
+    <string name="history_queue_title">Active Export Queue</string>
+    <string name="history_queue_summary">%1$d / %2$d completed • %3$d%%</string>
+    <string name="history_recent_title">Recent Exports</string>
+    <string name="history_empty_title">No Exports Yet</string>
+    <string name="history_empty_desc">Your exported videos, audio tracks, and optimized photos will appear here with size savings and instant Share/Open actions.</string>
+    <string name="status_queued">Queued</string>
+    <string name="status_running">Processing</string>
+    <string name="status_completed">Done</string>
+    <string name="status_failed">Failed</string>
+    <string name="status_cancelled">Cancelled</string>
 
     <!-- Settings Dialog -->
-    <string name="settings_title">Studio Settings</string>
+    <string name="settings_title">H converter Settings</string>
     <string name="settings_api_section">Google AI Studio API Key (Encrypted Vault)</string>
     <string name="settings_api_hint">Paste Google AI Studio API Key (AQ... or AIza...)</string>
     <string name="settings_api_status_set">Stored securely • Route: %1$s</string>
@@ -140,8 +202,12 @@
     <string name="settings_api_saved_ok">API Key saved successfully ✓</string>
     <string name="settings_api_cleared">API Key cleared</string>
     <string name="settings_route_preview">Route: %1$s</string>
+    <string name="settings_model_section">Gemini Model ID</string>
+    <string name="settings_model_hint">e.g. gemini-3.5-flash-lite</string>
+    <string name="settings_model_saved">Model updated: %1$s</string>
     <string name="settings_language_section">Interface Language &amp; Layout Direction</string>
     <string name="lang_system">System Default</string>
     <string name="lang_english">English (LTR)</string>
     <string name="lang_arabic">العربية (RTL)</string>
+    <string name="settings_version_footer">H converter v%1$s</string>
 </resources>

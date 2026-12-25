@@ -219,6 +219,35 @@ class VideoMetadataAnalyzer(private val context: Context) {
         return name to size
     }
 
+    /**
+     * Captures the video frame at [positionMs] into a full-resolution PNG inside cacheDir
+     * for one-tap transfer to the H converter Image Studio.
+     */
+    suspend fun extractFrameToCachePng(
+        videoUri: Uri,
+        positionMs: Long
+    ): java.io.File = withContext(Dispatchers.IO) {
+        val retriever = MediaMetadataRetriever()
+        try {
+            retriever.setDataSource(context, videoUri)
+            val timeUs = (positionMs.coerceAtLeast(0L)) * 1000L
+            val frame = retriever.getFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST)
+                ?: retriever.getFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                ?: throw java.io.IOException("Unable to extract video frame at ${positionMs}ms")
+            try {
+                val outFile = java.io.File(context.cacheDir, "captured_frame_${System.currentTimeMillis()}.png")
+                outFile.outputStream().use { out ->
+                    frame.compress(Bitmap.CompressFormat.PNG, 100, out)
+                }
+                outFile
+            } finally {
+                frame.recycle()
+            }
+        } finally {
+            runCatching { retriever.release() }
+        }
+    }
+
     companion object {
         private const val MAX_LONG_EDGE = 1280
         private const val MAX_SHORT_EDGE = 720

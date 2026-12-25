@@ -18,21 +18,26 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.Compare
 import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledIconToggleButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
@@ -61,6 +66,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.chromapro.studio.R
+import com.chromapro.studio.model.HistogramStats
 import com.chromapro.studio.model.LiveLumaReading
 import com.chromapro.studio.ui.theme.ChromaColors
 import kotlinx.coroutines.delay
@@ -74,11 +80,16 @@ fun VideoPreviewViewport(
     splitPosition: Float,
     holdOriginal: Boolean,
     isMuted: Boolean,
+    showHistogramOverlay: Boolean,
+    isCapturingFrame: Boolean,
+    histogramStats: HistogramStats?,
     liveLumaReading: LiveLumaReading?,
     onToggleCompare: () -> Unit,
     onSplitPositionChange: (Float) -> Unit,
     onHoldOriginalChange: (Boolean) -> Unit,
     onToggleMute: () -> Unit,
+    onToggleHistogramOverlay: () -> Unit,
+    onExtractFrameToImage: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var isPlaying by remember { mutableStateOf(player.isPlaying) }
@@ -172,6 +183,29 @@ fun VideoPreviewViewport(
                 }
             }
 
+            // Toggleable lightweight Live Luma Histogram Overlay + Highlight Clipping Warning
+            if (showHistogramOverlay && histogramStats != null) {
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(10.dp)
+                        .width(126.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    horizontalAlignment = Alignment.End
+                ) {
+                    if (liveLumaReading?.isHighlightClippingWarning == true) {
+                        StudioBadge(
+                            text = stringResource(R.string.badge_clip_warning),
+                            accent = ChromaColors.RoseAccent
+                        )
+                    }
+                    LumaHistogramScope(
+                        stats = histogramStats,
+                        modifier = Modifier.height(42.dp)
+                    )
+                }
+            }
+
             // Split Compare / Hold Original HUD badges
             if (holdOriginal) {
                 StudioBadge(
@@ -256,7 +290,6 @@ fun VideoPreviewViewport(
                 color = ChromaColors.TextMuted
             )
 
-            // Mute / Unmute toggle
             IconButton(
                 onClick = onToggleMute,
                 modifier = Modifier
@@ -274,7 +307,6 @@ fun VideoPreviewViewport(
                 )
             }
 
-            // Toggle Split-Screen Before/After
             FilledIconToggleButton(
                 checked = compareSplitEnabled,
                 onCheckedChange = { onToggleCompare() },
@@ -293,7 +325,6 @@ fun VideoPreviewViewport(
                 )
             }
 
-            // Hold-to-view Original button
             Box(
                 modifier = Modifier
                     .size(34.dp)
@@ -317,6 +348,58 @@ fun VideoPreviewViewport(
                     contentDescription = stringResource(R.string.action_hold_original),
                     tint = if (holdOriginal) ChromaColors.AmberAccent else ChromaColors.TextSecondary,
                     modifier = Modifier.size(17.dp)
+                )
+            }
+        }
+
+        // Quick Pro Tools Strip: Live Scope Toggle + Extract Frame to Image Studio
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            OutlinedButton(
+                onClick = onToggleHistogramOverlay,
+                modifier = Modifier.weight(1f),
+                shape = RoundedCornerShape(10.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.BarChart,
+                    contentDescription = null,
+                    tint = if (showHistogramOverlay) ChromaColors.CyanAccent else ChromaColors.TextSecondary,
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = stringResource(R.string.action_histogram_overlay),
+                    color = if (showHistogramOverlay) ChromaColors.CyanAccent else ChromaColors.TextPrimary,
+                    maxLines = 1
+                )
+            }
+
+            OutlinedButton(
+                onClick = onExtractFrameToImage,
+                enabled = !isCapturingFrame,
+                modifier = Modifier.weight(1f),
+                shape = RoundedCornerShape(10.dp)
+            ) {
+                if (isCapturingFrame) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(15.dp),
+                        strokeWidth = 2.dp,
+                        color = ChromaColors.CyanAccent
+                    )
+                } else {
+                    Icon(
+                        imageVector = Icons.Rounded.PhotoCamera,
+                        contentDescription = null,
+                        tint = ChromaColors.AmberAccent,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = stringResource(R.string.action_extract_frame),
+                    maxLines = 1
                 )
             }
         }

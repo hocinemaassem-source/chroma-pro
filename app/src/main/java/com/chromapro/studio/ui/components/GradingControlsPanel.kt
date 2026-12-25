@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -38,6 +37,7 @@ import androidx.compose.material3.InputChipDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RangeSlider
 import androidx.compose.material3.ScrollableTabRow
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
@@ -65,7 +65,9 @@ import com.chromapro.studio.model.ColorGradingParams
 import com.chromapro.studio.model.GradingSource
 import com.chromapro.studio.model.StudioTab
 import com.chromapro.studio.model.StudioUiState
+import com.chromapro.studio.model.VideoAudioMode
 import com.chromapro.studio.security.CustomUserPreset
+import com.chromapro.studio.security.PresetKind
 import com.chromapro.studio.ui.theme.ChromaColors
 import java.util.Locale
 import kotlin.math.roundToInt
@@ -79,6 +81,9 @@ fun GradingControlsPanel(
     onUpdateParams: ((ColorGradingParams) -> ColorGradingParams) -> Unit,
     onSelectLut: (CinematicLutPreset) -> Unit,
     onLutIntensityChange: (Float) -> Unit,
+    onUpdateTrimRange: (Long, Long) -> Unit,
+    onApplyTrimFinished: () -> Unit,
+    onSelectAudioMode: (VideoAudioMode) -> Unit,
     onSelectAspectRatio: (AspectRatioOption) -> Unit,
     onSaveCustomPreset: (String) -> Unit,
     onApplyCustomPreset: (CustomUserPreset) -> Unit,
@@ -115,6 +120,7 @@ fun GradingControlsPanel(
                     StudioTab.AI_BRAIN -> R.string.tab_ai
                     StudioTab.COLOR_TONE -> R.string.tab_color
                     StudioTab.LUTS_PRESETS -> R.string.tab_luts
+                    StudioTab.TRIM_AUDIO -> R.string.tab_trim_audio
                     StudioTab.FRAMING -> R.string.tab_framing
                 }
                 Tab(
@@ -161,12 +167,103 @@ fun GradingControlsPanel(
                     onApplyCustomPreset = onApplyCustomPreset,
                     onDeleteCustomPreset = onDeleteCustomPreset
                 )
+                StudioTab.TRIM_AUDIO -> TrimAndAudioTabContent(
+                    state = state,
+                    onUpdateTrimRange = onUpdateTrimRange,
+                    onApplyTrimFinished = onApplyTrimFinished,
+                    onSelectAudioMode = onSelectAudioMode
+                )
                 StudioTab.FRAMING -> FramingTabContent(
                     state = state,
                     onSelectAspectRatio = onSelectAspectRatio
                 )
             }
         }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun TrimAndAudioTabContent(
+    state: StudioUiState,
+    onUpdateTrimRange: (Long, Long) -> Unit,
+    onApplyTrimFinished: () -> Unit,
+    onSelectAudioMode: (VideoAudioMode) -> Unit
+) {
+    val totalMs = state.analysisResult?.metadata?.durationMs ?: 0L
+    val startMs = state.trimRange.startMs.coerceIn(0L, totalMs)
+    val endMs = if (state.trimRange.endMs <= 0L) totalMs else state.trimRange.endMs.coerceIn(startMs, totalMs)
+
+    Text(
+        text = stringResource(R.string.trim_section_title),
+        style = MaterialTheme.typography.labelLarge,
+        color = ChromaColors.CyanAccent
+    )
+
+    if (totalMs > 500L) {
+        val clipDuration = (endMs - startMs).coerceAtLeast(0L)
+        Text(
+            text = stringResource(
+                R.string.trim_range_label,
+                formatMsShort(startMs),
+                formatMsShort(endMs),
+                formatMsShort(clipDuration)
+            ),
+            style = MaterialTheme.typography.labelSmall,
+            color = ChromaColors.TextPrimary
+        )
+
+        RangeSlider(
+            value = startMs.toFloat()..endMs.toFloat(),
+            onValueChange = { range ->
+                onUpdateTrimRange(range.start.toLong(), range.endInclusive.toLong())
+            },
+            onValueChangeFinished = onApplyTrimFinished,
+            valueRange = 0f..totalMs.toFloat(),
+            colors = SliderDefaults.colors(
+                thumbColor = ChromaColors.CyanAccent,
+                activeTrackColor = ChromaColors.CyanAccent,
+                inactiveTrackColor = ChromaColors.BorderSubtle
+            )
+        )
+    }
+
+    HorizontalDivider(color = ChromaColors.BorderSubtle)
+
+    Text(
+        text = stringResource(R.string.audio_section_title),
+        style = MaterialTheme.typography.labelLarge,
+        color = ChromaColors.CyanAccent
+    )
+
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        val audioOptions = listOf(
+            VideoAudioMode.KEEP_AUDIO to R.string.audio_keep,
+            VideoAudioMode.MUTE_AUDIO to R.string.audio_mute_export,
+            VideoAudioMode.EXTRACT_AUDIO_ONLY to R.string.audio_extract_only
+        )
+        audioOptions.forEach { (mode, labelRes) ->
+            FilterChip(
+                selected = state.audioMode == mode,
+                onClick = { onSelectAudioMode(mode) },
+                label = { Text(stringResource(labelRes)) },
+                colors = FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = ChromaColors.CyanMuted,
+                    selectedLabelColor = ChromaColors.CyanAccent
+                )
+            )
+        }
+    }
+
+    if (state.audioMode == VideoAudioMode.EXTRACT_AUDIO_ONLY) {
+        Text(
+            text = stringResource(R.string.audio_extract_note),
+            style = MaterialTheme.typography.bodySmall,
+            color = ChromaColors.AmberAccent
+        )
     }
 }
 
@@ -283,7 +380,7 @@ private fun AiBrainTabContent(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 val (sourceLabel, accent) = when (state.gradingSource) {
-                    GradingSource.GEMINI_AI -> stringResource(R.string.source_gemini) to ChromaColors.CyanAccent
+                    GradingSource.GEMINI_AI -> "${stringResource(R.string.source_gemini)} (${state.geminiModelId})" to ChromaColors.CyanAccent
                     GradingSource.OFFLINE_HISTOGRAM -> stringResource(R.string.source_offline) to ChromaColors.AmberAccent
                     GradingSource.MANUAL -> stringResource(R.string.source_manual) to ChromaColors.EmeraldAccent
                     GradingSource.NONE -> "" to ChromaColors.TextSecondary
@@ -427,6 +524,9 @@ private fun LutsAndPresetsTabContent(
     onDeleteCustomPreset: (String) -> Unit
 ) {
     var showSaveDialog by remember { mutableStateOf(false) }
+    val videoPresets = remember(state.customPresets) {
+        state.customPresets.filter { it.kind == PresetKind.VIDEO }
+    }
 
     Text(
         text = stringResource(R.string.lut_section_title),
@@ -475,7 +575,6 @@ private fun LutsAndPresetsTabContent(
 
     HorizontalDivider(color = ChromaColors.BorderSubtle)
 
-    // Custom User Presets Section
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -496,7 +595,7 @@ private fun LutsAndPresetsTabContent(
         }
     }
 
-    if (state.customPresets.isEmpty()) {
+    if (videoPresets.isEmpty()) {
         Text(
             text = stringResource(R.string.custom_presets_empty),
             style = MaterialTheme.typography.bodySmall,
@@ -508,7 +607,7 @@ private fun LutsAndPresetsTabContent(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            state.customPresets.forEach { preset ->
+            videoPresets.forEach { preset ->
                 InputChip(
                     selected = false,
                     onClick = { onApplyCustomPreset(preset) },
@@ -604,7 +703,8 @@ private fun FramingTabContent(
         AspectRatioOption.ORIGINAL to R.string.ratio_original,
         AspectRatioOption.REELS_9_16 to R.string.ratio_reels,
         AspectRatioOption.YOUTUBE_16_9 to R.string.ratio_youtube,
-        AspectRatioOption.SQUARE_1_1 to R.string.ratio_square
+        AspectRatioOption.SQUARE_1_1 to R.string.ratio_square,
+        AspectRatioOption.PORTRAIT_4_5 to R.string.ratio_portrait
     )
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -758,4 +858,11 @@ private fun GradingSliderRow(
             )
         )
     }
+}
+
+private fun formatMsShort(ms: Long): String {
+    val totalSec = (ms / 1000L).coerceAtLeast(0L)
+    val mins = totalSec / 60L
+    val secs = totalSec % 60L
+    return String.format(Locale.US, "%02d:%02d", mins, secs)
 }

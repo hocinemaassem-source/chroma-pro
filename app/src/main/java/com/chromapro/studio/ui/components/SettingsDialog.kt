@@ -20,6 +20,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Key
+import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.NetworkCheck
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
@@ -29,6 +30,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -47,7 +49,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.chromapro.studio.BuildConfig
 import com.chromapro.studio.R
 import com.chromapro.studio.ai.ApiKeyTestResult
 import com.chromapro.studio.ai.GeminiColoristClient
@@ -61,18 +65,21 @@ fun SettingsDialog(
     hasApiKey: Boolean,
     savedKeyMasked: String,
     storedEndpointLabel: String,
+    geminiModelId: String,
     saveStatusMessage: String?,
     saveStatusIsError: Boolean,
     isTestingKey: Boolean,
     apiKeyTestResult: ApiKeyTestResult?,
     selectedLanguage: AppLanguage,
     onSaveApiKey: (String) -> Boolean,
+    onSaveModelId: (String) -> Unit,
     onClearApiKey: () -> Unit,
-    onTestApiKey: (String) -> Unit,
+    onTestApiKey: (String, String) -> Unit,
     onSelectLanguage: (AppLanguage) -> Unit,
     onDismiss: () -> Unit
 ) {
     var apiKeyInput by remember { mutableStateOf("") }
+    var modelInput by remember(geminiModelId) { mutableStateOf(geminiModelId) }
     var revealKey by remember { mutableStateOf(false) }
 
     val cleanedPreview = remember(apiKeyInput) { ApiKeyStore.cleanKeyInput(apiKeyInput) }
@@ -104,7 +111,6 @@ fun SettingsDialog(
                     color = ChromaColors.CyanAccent
                 )
 
-                // Always-live StateFlow indicator of saved key (e.g. AQ.Ab8••••••xyz)
                 Text(
                     text = if (hasApiKey && savedKeyMasked.isNotEmpty()) {
                         "${stringResource(R.string.settings_api_status_set, storedEndpointLabel)}\n$savedKeyMasked"
@@ -115,7 +121,6 @@ fun SettingsDialog(
                     color = if (hasApiKey) ChromaColors.EmeraldAccent else ChromaColors.AmberAccent
                 )
 
-                // Visible Save / Error Status Banner right inside Settings Dialog
                 if (!saveStatusMessage.isNullOrBlank()) {
                     val bannerColor = if (saveStatusIsError) ChromaColors.RoseAccent else ChromaColors.EmeraldAccent
                     Row(
@@ -179,7 +184,6 @@ fun SettingsDialog(
                     )
                 }
 
-                // Save / Clear row — accepts ANY non-blank string with zero prefix restriction
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -188,9 +192,7 @@ fun SettingsDialog(
                         onClick = {
                             if (cleanedPreview.isNotEmpty()) {
                                 val savedOk = onSaveApiKey(apiKeyInput)
-                                if (savedOk) {
-                                    apiKeyInput = ""
-                                }
+                                if (savedOk) apiKeyInput = ""
                             }
                         },
                         enabled = cleanedPreview.isNotEmpty(),
@@ -216,9 +218,39 @@ fun SettingsDialog(
                     }
                 }
 
+                HorizontalDivider(color = ChromaColors.BorderSubtle)
+
+                // Editable Gemini Model field (default: gemini-3.5-flash-lite)
+                Text(
+                    text = stringResource(R.string.settings_model_section),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = ChromaColors.CyanAccent
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedTextField(
+                        value = modelInput,
+                        onValueChange = { modelInput = it },
+                        modifier = Modifier.weight(1f),
+                        singleLine = true,
+                        placeholder = { Text(stringResource(R.string.settings_model_hint)) },
+                        leadingIcon = {
+                            Icon(Icons.Rounded.Memory, contentDescription = null, modifier = Modifier.size(18.dp))
+                        }
+                    )
+                    OutlinedButton(
+                        onClick = { onSaveModelId(modelInput) }
+                    ) {
+                        Text(text = stringResource(R.string.action_save))
+                    }
+                }
+
                 // Real "Test Key" button
                 OutlinedButton(
-                    onClick = { onTestApiKey(apiKeyInput) },
+                    onClick = { onTestApiKey(apiKeyInput, modelInput) },
                     enabled = !isTestingKey && (cleanedPreview.isNotEmpty() || hasApiKey),
                     modifier = Modifier.fillMaxWidth()
                 ) {
@@ -241,7 +273,6 @@ fun SettingsDialog(
                     }
                 }
 
-                // Live Test Key Result Box
                 if (apiKeyTestResult != null) {
                     val accent = if (apiKeyTestResult.success) ChromaColors.EmeraldAccent else ChromaColors.RoseAccent
                     Column(
@@ -277,7 +308,7 @@ fun SettingsDialog(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(4.dp))
+                HorizontalDivider(color = ChromaColors.BorderSubtle)
 
                 Text(
                     text = stringResource(R.string.settings_language_section),
@@ -306,6 +337,16 @@ fun SettingsDialog(
                         )
                     }
                 }
+
+                Spacer(modifier = Modifier.height(6.dp))
+
+                Text(
+                    text = stringResource(R.string.settings_version_footer, BuildConfig.VERSION_NAME),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = ChromaColors.TextMuted,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
         },
         confirmButton = {

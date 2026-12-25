@@ -1,4 +1,4 @@
-name: Build CHROMA PRO Android APK
+name: Build H converter Android APK
 
 on:
   push:
@@ -28,7 +28,7 @@ jobs:
         run: chmod +x ./gradlew
 
       - name: Run unit tests
-        run: ./gradlew testDebugUnitTest --stacktrace
+        run: ./gradlew test --stacktrace
 
       - name: Build Debug APK
         run: ./gradlew assembleDebug --stacktrace
@@ -36,10 +36,10 @@ jobs:
       - name: Verify APK output
         run: ls -lh app/build/outputs/apk/debug/app-debug.apk
 
-      - name: Upload Debug APK artifact
+      - name: Upload H converter Debug APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: chroma-pro-debug-apk
+          name: h-converter-v2.0.0-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 30

@@ -46,6 +46,25 @@ class ExportPresetTest {
         val waSquare = ExportConfig.forPreset(ExportPresetId.WHATSAPP_SMART)
             .resolveTargetDimensions(3840, 2160, AspectRatioOption.SQUARE_1_1)
         assertEquals(720 to 720, waSquare)
+
+        // 4K 3840x2160 cropped to 4:5 Instagram Portrait with 1080p cap -> 1080x1350 (even)
+        val portrait45 = fhdPreset.resolveTargetDimensions(3840, 2160, AspectRatioOption.PORTRAIT_4_5)
+        assertNotNull(portrait45)
+        assertEquals(0, portrait45!!.first % 2)
+        assertEquals(0, portrait45.second % 2)
+        assertEquals(1080, portrait45.first)
+        assertEquals(1350, portrait45.second)
+    }
+
+    @Test
+    fun trimRangeComputesEffectiveClipDuration() {
+        val full = com.chromapro.studio.model.VideoTrimRange(0L, 10_000L)
+        assertEquals(false, full.hasActiveTrim(10_000L))
+        assertEquals(10_000L, full.effectiveDurationMs(10_000L))
+
+        val trimmed = com.chromapro.studio.model.VideoTrimRange(2_000L, 7_500L)
+        assertTrue(trimmed.hasActiveTrim(10_000L))
+        assertEquals(5_500L, trimmed.effectiveDurationMs(10_000L))
     }
 
     @Test

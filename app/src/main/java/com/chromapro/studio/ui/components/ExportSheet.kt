@@ -20,6 +20,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.MovieCreation
@@ -51,6 +52,7 @@ import com.chromapro.studio.model.ExportConfig
 import com.chromapro.studio.model.ExportPresetId
 import com.chromapro.studio.model.ExportUiState
 import com.chromapro.studio.model.TargetResolution
+import com.chromapro.studio.model.VideoAudioMode
 import com.chromapro.studio.model.VideoCodec
 import com.chromapro.studio.ui.theme.ChromaColors
 
@@ -60,20 +62,23 @@ fun ExportBottomSheet(
     exportConfig: ExportConfig,
     exportState: ExportUiState,
     aspectRatio: AspectRatioOption,
+    audioMode: VideoAudioMode,
     sourceWidth: Int,
     sourceHeight: Int,
-    durationMs: Long,
+    effectiveDurationMs: Long,
     onSelectPreset: (ExportPresetId) -> Unit,
     onUpdateCustom: (TargetResolution?, Float?, VideoCodec?) -> Unit,
     onPreviewExport: () -> Unit,
     onStartExport: () -> Unit,
+    onQueueExport: () -> Unit,
     onCancelExport: () -> Unit,
-    onShareVideo: (Uri) -> Unit,
-    onOpenVideo: (Uri) -> Unit,
+    onShareMedia: (Uri, String) -> Unit,
+    onOpenMedia: (Uri, String) -> Unit,
     onDismiss: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val isBusy = exportState is ExportUiState.Running || exportState is ExportUiState.SavingToGallery
+    val isAudioOnly = audioMode == VideoAudioMode.EXTRACT_AUDIO_ONLY
 
     ModalBottomSheet(
         onDismissRequest = { if (!isBusy) onDismiss() },
@@ -94,7 +99,7 @@ fun ExportBottomSheet(
                 color = ChromaColors.TextPrimary
             )
             Text(
-                text = stringResource(R.string.export_subtitle),
+                text = stringResource(if (isAudioOnly) R.string.audio_extract_note else R.string.export_subtitle),
                 style = MaterialTheme.typography.bodySmall,
                 color = ChromaColors.TextSecondary
             )
@@ -193,7 +198,7 @@ fun ExportBottomSheet(
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             Button(
-                                onClick = { onShareVideo(exportState.savedUri) },
+                                onClick = { onShareMedia(exportState.savedUri, exportState.mimeType) },
                                 modifier = Modifier.weight(1f),
                                 colors = ButtonDefaults.buttonColors(
                                     containerColor = ChromaColors.CyanAccent,
@@ -205,7 +210,7 @@ fun ExportBottomSheet(
                                 Text(text = stringResource(R.string.action_share))
                             }
                             OutlinedButton(
-                                onClick = { onOpenVideo(exportState.savedUri) },
+                                onClick = { onOpenMedia(exportState.savedUri, exportState.mimeType) },
                                 modifier = Modifier.weight(0.8f)
                             ) {
                                 Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -240,149 +245,157 @@ fun ExportBottomSheet(
                         }
                     }
 
-                    val presets = listOf(
-                        Triple(ExportPresetId.MASTER_PRO, R.string.export_preset_master, R.string.export_preset_master_desc),
-                        Triple(ExportPresetId.TIKTOK_REELS, R.string.export_preset_tiktok, R.string.export_preset_tiktok_desc),
-                        Triple(ExportPresetId.YOUTUBE_HD, R.string.export_preset_youtube, R.string.export_preset_youtube_desc),
-                        Triple(ExportPresetId.WHATSAPP_SMART, R.string.export_preset_whatsapp, R.string.export_preset_whatsapp_desc),
-                        Triple(ExportPresetId.CUSTOM, R.string.export_preset_custom, R.string.export_preset_custom_desc)
-                    )
-
-                    presets.forEach { (presetId, titleRes, descRes) ->
-                        val selected = exportConfig.presetId == presetId
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(
-                                    if (selected) ChromaColors.CyanMuted.copy(alpha = 0.35f)
-                                    else ChromaColors.SurfaceCard
-                                )
-                                .border(
-                                    width = if (selected) 1.5.dp else 1.dp,
-                                    color = if (selected) ChromaColors.CyanAccent else ChromaColors.BorderSubtle,
-                                    shape = RoundedCornerShape(12.dp)
-                                )
-                                .clickable { onSelectPreset(presetId) }
-                                .padding(horizontal = 14.dp, vertical = 10.dp)
-                        ) {
-                            Text(
-                                text = stringResource(titleRes),
-                                style = MaterialTheme.typography.labelLarge,
-                                color = if (selected) ChromaColors.CyanAccent else ChromaColors.TextPrimary
-                            )
-                            Text(
-                                text = stringResource(descRes),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = ChromaColors.TextSecondary
-                            )
-                        }
-                    }
-
-                    if (exportConfig.presetId == ExportPresetId.CUSTOM) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(ChromaColors.SurfaceElevated)
-                                .padding(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Text(
-                                text = stringResource(R.string.export_resolution),
-                                style = MaterialTheme.typography.labelLarge
-                            )
-                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                TargetResolution.entries.forEach { res ->
-                                    FilterChip(
-                                        selected = exportConfig.resolution == res,
-                                        onClick = { onUpdateCustom(res, null, null) },
-                                        label = { Text(res.label) },
-                                        colors = FilterChipDefaults.filterChipColors(
-                                            selectedContainerColor = ChromaColors.CyanMuted,
-                                            selectedLabelColor = ChromaColors.CyanAccent
-                                        )
-                                    )
-                                }
-                            }
-
-                            Text(
-                                text = stringResource(R.string.export_codec),
-                                style = MaterialTheme.typography.labelLarge
-                            )
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                VideoCodec.entries.forEach { codec ->
-                                    FilterChip(
-                                        selected = exportConfig.codec == codec,
-                                        onClick = { onUpdateCustom(null, null, codec) },
-                                        label = { Text(codec.label) },
-                                        colors = FilterChipDefaults.filterChipColors(
-                                            selectedContainerColor = ChromaColors.CyanMuted,
-                                            selectedLabelColor = ChromaColors.CyanAccent
-                                        )
-                                    )
-                                }
-                            }
-
-                            Text(
-                                text = stringResource(R.string.export_bitrate, exportConfig.videoBitrateMbps),
-                                style = MaterialTheme.typography.labelLarge
-                            )
-                            Slider(
-                                value = exportConfig.videoBitrateMbps,
-                                onValueChange = { onUpdateCustom(null, it, null) },
-                                valueRange = 1.5f..40f,
-                                colors = SliderDefaults.colors(
-                                    thumbColor = ChromaColors.CyanAccent,
-                                    activeTrackColor = ChromaColors.CyanAccent
-                                )
-                            )
-                        }
-                    }
-
-                    // Active output dimensions & estimated file size summary
-                    val resolvedDims = exportConfig.resolveTargetDimensions(sourceWidth, sourceHeight, aspectRatio)
-                    val outW = resolvedDims?.first ?: sourceWidth
-                    val outH = resolvedDims?.second ?: sourceHeight
-                    val estimatedBytes = exportConfig.estimateOutputSizeBytes(durationMs)
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = stringResource(R.string.framing_output_dims, outW, outH) + " (${aspectRatio.shortLabel})",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = ChromaColors.CyanAccent
+                    if (!isAudioOnly) {
+                        val presets = listOf(
+                            Triple(ExportPresetId.MASTER_PRO, R.string.export_preset_master, R.string.export_preset_master_desc),
+                            Triple(ExportPresetId.TIKTOK_REELS, R.string.export_preset_tiktok, R.string.export_preset_tiktok_desc),
+                            Triple(ExportPresetId.YOUTUBE_HD, R.string.export_preset_youtube, R.string.export_preset_youtube_desc),
+                            Triple(ExportPresetId.WHATSAPP_SMART, R.string.export_preset_whatsapp, R.string.export_preset_whatsapp_desc),
+                            Triple(ExportPresetId.CUSTOM, R.string.export_preset_custom, R.string.export_preset_custom_desc)
                         )
-                        if (estimatedBytes > 0L) {
+
+                        presets.forEach { (presetId, titleRes, descRes) ->
+                            val selected = exportConfig.presetId == presetId
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(
+                                        if (selected) ChromaColors.CyanMuted.copy(alpha = 0.35f)
+                                        else ChromaColors.SurfaceCard
+                                    )
+                                    .border(
+                                        width = if (selected) 1.5.dp else 1.dp,
+                                        color = if (selected) ChromaColors.CyanAccent else ChromaColors.BorderSubtle,
+                                        shape = RoundedCornerShape(12.dp)
+                                    )
+                                    .clickable { onSelectPreset(presetId) }
+                                    .padding(horizontal = 14.dp, vertical = 10.dp)
+                            ) {
+                                Text(
+                                    text = stringResource(titleRes),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = if (selected) ChromaColors.CyanAccent else ChromaColors.TextPrimary
+                                )
+                                Text(
+                                    text = stringResource(descRes),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = ChromaColors.TextSecondary
+                                )
+                            }
+                        }
+
+                        if (exportConfig.presetId == ExportPresetId.CUSTOM) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(ChromaColors.SurfaceElevated)
+                                    .padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.export_resolution),
+                                    style = MaterialTheme.typography.labelLarge
+                                )
+                                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    TargetResolution.entries.forEach { res ->
+                                        FilterChip(
+                                            selected = exportConfig.resolution == res,
+                                            onClick = { onUpdateCustom(res, null, null) },
+                                            label = { Text(res.label) },
+                                            colors = FilterChipDefaults.filterChipColors(
+                                                selectedContainerColor = ChromaColors.CyanMuted,
+                                                selectedLabelColor = ChromaColors.CyanAccent
+                                            )
+                                        )
+                                    }
+                                }
+
+                                Text(
+                                    text = stringResource(R.string.export_codec),
+                                    style = MaterialTheme.typography.labelLarge
+                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    VideoCodec.entries.forEach { codec ->
+                                        FilterChip(
+                                            selected = exportConfig.codec == codec,
+                                            onClick = { onUpdateCustom(null, null, codec) },
+                                            label = { Text(codec.label) },
+                                            colors = FilterChipDefaults.filterChipColors(
+                                                selectedContainerColor = ChromaColors.CyanMuted,
+                                                selectedLabelColor = ChromaColors.CyanAccent
+                                            )
+                                        )
+                                    }
+                                }
+
+                                Text(
+                                    text = stringResource(R.string.export_bitrate, exportConfig.videoBitrateMbps),
+                                    style = MaterialTheme.typography.labelLarge
+                                )
+                                Slider(
+                                    value = exportConfig.videoBitrateMbps,
+                                    onValueChange = { onUpdateCustom(null, it, null) },
+                                    valueRange = 1.5f..40f,
+                                    colors = SliderDefaults.colors(
+                                        thumbColor = ChromaColors.CyanAccent,
+                                        activeTrackColor = ChromaColors.CyanAccent
+                                    )
+                                )
+                            }
+                        }
+
+                        val resolvedDims = exportConfig.resolveTargetDimensions(sourceWidth, sourceHeight, aspectRatio)
+                        val outW = resolvedDims?.first ?: sourceWidth
+                        val outH = resolvedDims?.second ?: sourceHeight
+                        val estimatedBytes = exportConfig.estimateOutputSizeBytes(effectiveDurationMs)
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
                             Text(
-                                text = stringResource(
-                                    R.string.export_estimated_size,
-                                    ExportConfig.formatBytes(estimatedBytes)
-                                ),
+                                text = stringResource(R.string.framing_output_dims, outW, outH) + " (${aspectRatio.shortLabel})",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = ChromaColors.AmberAccent
+                                color = ChromaColors.CyanAccent
                             )
+                            if (estimatedBytes > 0L) {
+                                Text(
+                                    text = stringResource(
+                                        R.string.export_estimated_size,
+                                        ExportConfig.formatBytes(estimatedBytes)
+                                    ),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = ChromaColors.AmberAccent
+                                )
+                            }
                         }
-                    }
 
-                    // Preview Export button before committing to hardware encode
-                    OutlinedButton(
-                        onClick = onPreviewExport,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(46.dp),
-                        shape = RoundedCornerShape(14.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.PlayCircleOutline,
-                            contentDescription = null,
-                            modifier = Modifier.size(19.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(text = stringResource(R.string.action_preview_export))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            OutlinedButton(
+                                onClick = onPreviewExport,
+                                modifier = Modifier.weight(1f),
+                                shape = RoundedCornerShape(12.dp)
+                            ) {
+                                Icon(Icons.Rounded.PlayCircleOutline, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(text = stringResource(R.string.action_preview_export), maxLines = 1)
+                            }
+                            OutlinedButton(
+                                onClick = onQueueExport,
+                                modifier = Modifier.weight(1f),
+                                shape = RoundedCornerShape(12.dp)
+                            ) {
+                                Icon(Icons.AutoMirrored.Rounded.QueueMusic, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(text = stringResource(R.string.export_add_to_queue), maxLines = 1)
+                            }
+                        }
                     }
 
                     Button(
@@ -402,7 +415,11 @@ fun ExportBottomSheet(
                             modifier = Modifier.size(20.dp)
                         )
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text(text = stringResource(R.string.export_start))
+                        Text(
+                            text = stringResource(
+                                if (isAudioOnly) R.string.export_start_audio else R.string.export_start
+                            )
+                        )
                     }
                 }
             }

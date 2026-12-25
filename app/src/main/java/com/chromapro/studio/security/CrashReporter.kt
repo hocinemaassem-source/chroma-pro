@@ -28,7 +28,7 @@ object CrashReporter {
                 val timestamp = SimpleDateFormat("yyyy-MM-dd HH:mm:ss Z", Locale.US).format(Date())
                 val stackTrace = Log.getStackTraceString(throwable)
                 val report = buildString {
-                    appendLine("=== CHROMA PRO CRASH REPORT ===")
+                    appendLine("=== H CONVERTER CRASH REPORT ===")
                     appendLine("Time: $timestamp")
                     appendLine("Device: ${Build.MANUFACTURER} ${Build.MODEL} (SDK ${Build.VERSION.SDK_INT})")
                     appendLine("Thread: ${thread.name}")

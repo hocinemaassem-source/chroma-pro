@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
+import com.chromapro.studio.ai.GeminiColoristClient
 import com.chromapro.studio.model.AppLanguage
 
 data class ApiKeySaveResult(
@@ -14,12 +15,14 @@ data class ApiKeySaveResult(
 )
 
 /**
- * Local API key vault accepting ANY non-blank key (AQ., AIza..., etc.) with zero prefix restrictions.
+ * Local API key & settings vault accepting ANY non-blank key (AQ., AIza..., etc.)
+ * with zero prefix restrictions.
  *
  * - Strips accidental clipboard whitespace/newlines cleanly
  * - Writes synchronously via commit() to EncryptedSharedPreferences (AES-256-GCM)
  * - Automatically falls back to MODE_PRIVATE SharedPreferences if Android Keystore throws
  *   on any device (e.g., OnePlus / ColorOS Keystore issues) so saving NEVER fails silently
+ * - Stores editable Gemini model ID (default: gemini-3.5-flash-lite)
  */
 class ApiKeyStore(context: Context) {
 
@@ -77,13 +80,11 @@ class ApiKeyStore(context: Context) {
             )
         }
 
-        // 1. Try EncryptedSharedPreferences with synchronous commit()
         try {
             val enc = getEncryptedPrefsOrNull()
             if (enc != null) {
                 val committed = enc.edit().putString(KEY_GEMINI_API, cleaned).commit()
                 if (committed && cleanKeyInput(enc.getString(KEY_GEMINI_API, null)) == cleaned) {
-                    // Remove any stale fallback copy when encrypted vault succeeds
                     runCatching { fallbackPrefs.edit().remove(KEY_GEMINI_API).commit() }
                     return ApiKeySaveResult(
                         success = true,
@@ -96,7 +97,6 @@ class ApiKeyStore(context: Context) {
             // Fall through to MODE_PRIVATE SharedPreferences fallback
         }
 
-        // 2. Automatic MODE_PRIVATE SharedPreferences fallback so saving NEVER fails silently
         return try {
             val committed = fallbackPrefs.edit().putString(KEY_GEMINI_API, cleaned).commit()
             if (committed) {
@@ -126,6 +126,17 @@ class ApiKeyStore(context: Context) {
     fun clearApiKey() {
         runCatching { getEncryptedPrefsOrNull()?.edit()?.remove(KEY_GEMINI_API)?.commit() }
         runCatching { fallbackPrefs.edit().remove(KEY_GEMINI_API).commit() }
+    }
+
+    fun getModelId(): String {
+        val raw = runCatching { fallbackPrefs.getString(KEY_GEMINI_MODEL, null) }.getOrNull()
+        return GeminiColoristClient.sanitizeModelId(raw)
+    }
+
+    fun saveModelId(rawModelId: String): String {
+        val clean = GeminiColoristClient.sanitizeModelId(rawModelId)
+        runCatching { fallbackPrefs.edit().putString(KEY_GEMINI_MODEL, clean).commit() }
+        return clean
     }
 
     fun getLanguage(): AppLanguage {
@@ -158,12 +169,9 @@ class ApiKeyStore(context: Context) {
         private const val ENCRYPTED_PREFS_FILE = "chroma_pro_secure_vault"
         private const val FALLBACK_PREFS_FILE = "chroma_pro_fallback_prefs"
         private const val KEY_GEMINI_API = "gemini_api_key"
+        private const val KEY_GEMINI_MODEL = "gemini_model_id"
         private const val KEY_APP_LANGUAGE = "app_language_tag"
 
-        /**
-         * Removes leading/trailing/embedded whitespace or line breaks from mobile clipboard copies
-         * without enforcing any prefix or regex restrictions.
-         */
         fun cleanKeyInput(raw: String?): String {
             if (raw.isNullOrBlank()) return ""
             return raw.replace(Regex("\\s+"), "")

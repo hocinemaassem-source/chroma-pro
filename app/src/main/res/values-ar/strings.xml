@@ -1,14 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">كروما برو</string>
-    <string name="studio_subtitle">استوديو الألوان والذكاء الهجين GPU</string>
+    <string name="app_name">H converter</string>
+    <string name="studio_subtitle">استوديو ضغط وتحسين الفيديو والصور بالذكاء الاصطناعي</string>
 
-    <!-- Top bar & actions -->
+    <!-- Bottom Navigation -->
+    <string name="nav_video">فيديو</string>
+    <string name="nav_images">صور</string>
+    <string name="nav_history">السجل</string>
+
+    <!-- Top bar & common actions -->
     <string name="action_import_video">استيراد فيديو</string>
     <string name="action_change_video">تغيير</string>
     <string name="action_export">تصدير</string>
-    <string name="action_settings">المفتاح واللغة</string>
-    <string name="action_language">اللغة</string>
+    <string name="action_settings">الإعدادات</string>
     <string name="action_reset">إعادة ضبط</string>
     <string name="action_ai_grade">تلوين ذكي AI</string>
     <string name="action_offline_grade">تحسين محلي</string>
@@ -22,7 +26,9 @@
     <string name="action_close">إغلاق</string>
     <string name="action_save">حفظ</string>
     <string name="action_clear">مسح</string>
-    <string name="action_share">مشاركة الفيديو</string>
+    <string name="action_delete">حذف</string>
+    <string name="action_share">مشاركة</string>
+    <string name="action_share_all">مشاركة الكل</string>
     <string name="action_open_gallery">فتح</string>
     <string name="action_test_key">اختبار المفتاح</string>
     <string name="action_testing_key">جارٍ الاختبار…</string>
@@ -30,17 +36,19 @@
     <string name="action_copied">تم النسخ</string>
     <string name="action_preview_export">معاينة قبل الحفظ</string>
     <string name="action_back_to_export">خيارات التصدير</string>
+    <string name="action_extract_frame">إطار ← صور</string>
+    <string name="action_histogram_overlay">هيستوغرام مباشر</string>
 
-    <!-- Empty state -->
-    <string name="empty_title">الاستوديو جاهز</string>
-    <string name="empty_description">اختر أي فيديو من جهازك لتحليل الإضاءة، وتشغيل تلوين Gemini AI الهجين، ومعاينة فلاتر LUT المباشرة على GPU، والضغط العتادي لمنصات التواصل.</string>
-    <string name="empty_privacy_note">خصوصية تامة: يتم إرسال ١ إلى ٣ إطارات مصغّرة فقط (&lt;100KB) إلى Gemini / Vertex AI. الفيديو الكامل يبقى ١٠٠٪ على جهازك.</string>
+    <!-- Empty state (Video) -->
+    <string name="empty_title">استوديو الفيديو — H converter</string>
+    <string name="empty_description">استورد أي فيديو للتلوين الذكي عبر Gemini، ومعاينة أنماط GPU المباشرة، والقص، واستخراج الصوت، وتعديل الأبعاد، والضغط العتادي الذكي.</string>
+    <string name="empty_privacy_note">خصوصية تامة: يتم إرسال ١ إلى ٣ إطارات مصغّرة فقط (&lt;100KB) إلى Google AI Studio عند التلوين الذكي. ملفاتك تبقى ١٠٠٪ على جهازك.</string>
 
     <!-- Analysis & AI -->
     <string name="analyzing_video">جارٍ استخراج الإطارات الرئيسية والبيانات التقنية…</string>
-    <string name="grading_gemini">يقوم Gemini 3.5 Flash Lite بتحليل الألوان ولون البشرة…</string>
+    <string name="grading_gemini">يقوم الذكاء الاصطناعي بتحليل الألوان ولون البشرة…</string>
     <string name="grading_offline">جارٍ تشغيل محرك التحسين المحلي بالهيستوغرام…</string>
-    <string name="source_gemini">ذكاء Gemini 3.5 Flash Lite</string>
+    <string name="source_gemini">Google AI Studio</string>
     <string name="source_offline">محرك الهيستوغرام المحلي (بدون إنترنت)</string>
     <string name="source_manual">تعديل يدوي احترافي</string>
     <string name="fallback_notice">التشغيل الاحتياطي المحلي: %1$s</string>
@@ -48,6 +56,7 @@
     <string name="badge_after">بعد</string>
     <string name="badge_hdr">HDR → SDR آمن</string>
     <string name="badge_sdr">SDR</string>
+    <string name="badge_clip_warning">احتراق إضاءة</string>
     <string name="luma_label">السطوع %1$d%%</string>
 
     <!-- Live Luma / Exposure Meter -->
@@ -56,10 +65,11 @@
     <string name="meter_balanced">متوازن</string>
     <string name="meter_hot">إضاءة عالية</string>
 
-    <!-- Tabs -->
+    <!-- Video Tabs -->
     <string name="tab_ai">الذكاء AI</string>
     <string name="tab_color">الألوان</string>
     <string name="tab_luts">الأنماط LUT</string>
+    <string name="tab_trim_audio">القص والصوت</string>
     <string name="tab_framing">الأبعاد</string>
 
     <!-- Sliders -->
@@ -82,15 +92,24 @@
     <string name="lut_warm_film">فيلم دافئ</string>
     <string name="lut_clean_vlog">فلوق نقي</string>
     <string name="lut_moody_dark">داكن درامي</string>
-    <string name="lut_vibrant_hdr">ألوان HDR زاهية</string>
+    <string name="lut_vibrant_hdr">HDR واضح</string>
     <string name="lut_bw_noir">أبيض وأسود نوار</string>
 
     <!-- Custom User Presets -->
     <string name="custom_presets_title">أنماطي المحفوظة</string>
     <string name="action_save_preset">حفظ النمط</string>
-    <string name="custom_presets_empty">احفظ إعدادات التلوين الحالية لإعادة استخدامها بلمسة واحدة على أي فيديو مستقبلاً.</string>
+    <string name="custom_presets_empty">احفظ إعداداتك الحالية لإعادة استخدامها بلمسة واحدة على أي ملف مستقبلاً.</string>
     <string name="save_preset_dialog_title">حفظ نمط مخصص</string>
     <string name="save_preset_hint">اسم النمط (مثلاً: غروب سينمائي)</string>
+
+    <!-- Trim & Audio -->
+    <string name="trim_section_title">قص البداية والنهاية (Media3 Clipping)</string>
+    <string name="trim_range_label">المقطع: %1$s ← %2$s (%3$s)</string>
+    <string name="audio_section_title">خيارات الصوت</string>
+    <string name="audio_keep">إبقاء الصوت</string>
+    <string name="audio_mute_export">كتم الصوت</string>
+    <string name="audio_extract_only">استخراج الصوت (M4A)</string>
+    <string name="audio_extract_note">يستخرج المسار الصوتي فقط بصيغة AAC M4A داخل Music/HConverter.</string>
 
     <!-- Aspect Ratio / Framing -->
     <string name="framing_title">نسبة الأبعاد والتأطير</string>
@@ -99,11 +118,40 @@
     <string name="ratio_reels">9:16 ريلز وتيك توك</string>
     <string name="ratio_youtube">16:9 يوتيوب</string>
     <string name="ratio_square">1:1 مربع</string>
+    <string name="ratio_portrait">4:5 بورتريه إنستغرام</string>
     <string name="framing_output_dims">أبعاد الإخراج: %1$dx%2$d</string>
+
+    <!-- Image Studio -->
+    <string name="img_empty_title">ضغط وتحسين الصور الاحترافي</string>
+    <string name="img_empty_desc">اختر صورة واحدة أو مجموعة صور لضغطها بصيغة WebP أو JPEG أو HEIF أو PNG بنفس الجودة أو أفضل مع معاينة مقارنة قابلة للتكبير.</string>
+    <string name="img_pick_photos">اختيار صور</string>
+    <string name="img_add_more">تغيير / إضافة</string>
+    <string name="img_batch_count">تم اختيار %1$d صور</string>
+    <string name="img_format_title">صيغة الحفظ</string>
+    <string name="img_mode_quality">شريط الجودة</string>
+    <string name="img_mode_target_size">حجم مستهدف (KB)</string>
+    <string name="img_quality_label">الجودة (%1$d%%)</string>
+    <string name="img_target_kb_label">الحجم الأقصى (KB)</string>
+    <string name="img_resolution_title">الدقة القصوى</string>
+    <string name="img_custom_edge_label">أطول ضلع (%1$d px)</string>
+    <string name="img_enhance_title">تعزيز الوضوح والجودة</string>
+    <string name="img_clarity">وضوح تكيفي / حدة (%1$d%%)</string>
+    <string name="img_denoise">تنعيم خفيف للضوضاء (%1$d%%)</string>
+    <string name="img_auto_balance">توازن التعريض والتباين التلقائي</string>
+    <string name="img_auto_balance_intensity">قوة التوازن التلقائي (%1$d%%)</string>
+    <string name="img_ai_autotune">تحسين ذكي AI للصورة</string>
+    <string name="img_strip_exif">إزالة بيانات الموقع والكاميرا (EXIF)</string>
+    <string name="img_strip_exif_desc">يحمي خصوصيتك ويوفر كيلوبايت إضافية (مع الحفاظ التلقائي على اتجاه الصورة)</string>
+    <string name="img_zoom_hint">قرّب بإصبعين للتكبير • اسحب الخط للمقارنة • نقرتان لإعادة الضبط</string>
+    <string name="img_building_preview">جارٍ تجهيز معاينة الضغط…</string>
+    <string name="img_save_single">ضغط وحفظ في Pictures/HConverter</string>
+    <string name="img_save_batch">ضغط الدفعة (%1$d صور)</string>
+    <string name="img_saved_badge">توفير %1$d%%</string>
+    <string name="img_grew_badge">+%1$d%%</string>
 
     <!-- Export Sheet & Foreground Service -->
     <string name="export_title">التصدير العتادي والضغط الذكي</string>
-    <string name="export_subtitle">معالجة GPU عبر Media3 Transformer • لا يتم المساس بالفيديو الأصلي أبداً</string>
+    <string name="export_subtitle">معالجة GPU عبر Media3 Transformer • الحفظ في Movies/HConverter</string>
     <string name="export_preset_master">ماستر احترافي</string>
     <string name="export_preset_master_desc">الدقة الأصلية • معدل بت عالٍ</string>
     <string name="export_preset_tiktok">تيك توك / ريلز / شورتس</string>
@@ -120,19 +168,33 @@
     <string name="export_codec">الترميز العتادي</string>
     <string name="export_estimated_size">الحجم التقديري: ~%1$s</string>
     <string name="export_start">بدء التصدير العتادي</string>
+    <string name="export_start_audio">استخراج الصوت (M4A)</string>
+    <string name="export_add_to_queue">إضافة لقائمة الانتظار</string>
     <string name="export_in_progress">جارٍ المعالجة على GPU/العتاد… %1$d%%</string>
-    <string name="export_saving">جارٍ الحفظ في Movies/ChromaPro…</string>
-    <string name="export_complete">تم حفظ الفيديو في المعرض</string>
+    <string name="export_saving">جارٍ الحفظ في HConverter…</string>
+    <string name="export_complete">تم حفظ الملف في المعرض</string>
     <string name="export_size_summary">تم الحفظ باسم %1$s (%2$s)</string>
     <string name="export_failed">فشل التصدير: %1$s</string>
     <string name="export_error_dialog_title">تفاصيل خطأ التصدير</string>
     <string name="crash_dialog_title">تقرير خطأ سابق (سجل الأعطال)</string>
     <string name="export_preview_banner">وضع المعاينة قبل الحفظ — راجع التلوين والأبعاد مباشرة قبل التصدير</string>
-    <string name="export_notif_channel">تصدير الفيديو العتادي</string>
-    <string name="export_notif_channel_desc">يعرض تقدم معالجة GPU المباشرة لتصدير فيديوهات كروما برو</string>
+    <string name="export_notif_channel">قائمة تصدير H converter</string>
+    <string name="export_notif_channel_desc">يعرض تقدم تصدير الفيديوهات والصور في H converter</string>
+
+    <!-- History & Queue Tab -->
+    <string name="history_queue_title">قائمة التصدير النشطة</string>
+    <string name="history_queue_summary">اكتمل %1$d من %2$d • %3$d%%</string>
+    <string name="history_recent_title">آخر التصديرات</string>
+    <string name="history_empty_title">لا توجد تصديرات بعد</string>
+    <string name="history_empty_desc">ستظهر هنا جميع الفيديوهات والملفات الصوتية والصور المضغوطة مع نسبة التوفير وخيارات الفتح والمشاركة.</string>
+    <string name="status_queued">في الانتظار</string>
+    <string name="status_running">قيد المعالجة</string>
+    <string name="status_completed">مكتمل</string>
+    <string name="status_failed">فشل</string>
+    <string name="status_cancelled">ملغى</string>
 
     <!-- Settings Dialog -->
-    <string name="settings_title">إعدادات الاستوديو</string>
+    <string name="settings_title">إعدادات H converter</string>
     <string name="settings_api_section">مفتاح Google AI Studio API (خزنة مشفرة)</string>
     <string name="settings_api_hint">ألصق مفتاح Google AI Studio API (AQ... أو AIza...)</string>
     <string name="settings_api_status_set">محفوظ بأمان • المسار: %1$s</string>
@@ -140,8 +202,12 @@
     <string name="settings_api_saved_ok">تم حفظ المفتاح بنجاح ✓</string>
     <string name="settings_api_cleared">تم مسح المفتاح</string>
     <string name="settings_route_preview">المسار: %1$s</string>
+    <string name="settings_model_section">نموذج Gemini (قابل للتعديل)</string>
+    <string name="settings_model_hint">مثلاً: gemini-3.5-flash-lite</string>
+    <string name="settings_model_saved">تم تحديث النموذج: %1$s</string>
     <string name="settings_language_section">لغة الواجهة واتجاه العرض</string>
     <string name="lang_system">لغة النظام</string>
     <string name="lang_english">English (LTR)</string>
     <string name="lang_arabic">العربية (RTL)</string>
+    <string name="settings_version_footer">H converter v%1$s</string>
 </resources>

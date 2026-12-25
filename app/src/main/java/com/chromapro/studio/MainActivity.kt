@@ -8,6 +8,7 @@ import android.os.Build
 import android.os.Bundle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.appcompat.app.AppCompatActivity
@@ -37,9 +38,17 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private val pickImagesLauncher = registerForActivityResult(
+        ActivityResultContracts.PickMultipleVisualMedia(maxItems = 30)
+    ) { uris: List<Uri> ->
+        if (uris.isNotEmpty()) {
+            viewModel.onImagesSelected(uris)
+        }
+    }
+
     private val notificationPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
-    ) { /* Export still works even if notifications are denied */ }
+    ) { /* Export runs cleanly even if notifications are denied */ }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -61,13 +70,22 @@ class MainActivity : AppCompatActivity() {
                     StudioScreen(
                         state = uiState,
                         player = viewModel.player,
+                        onSelectHomeTab = viewModel::selectHomeTab,
                         onPickVideo = { openVideoLauncher.launch(arrayOf("video/*")) },
+                        onPickImages = {
+                            pickImagesLauncher.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                            )
+                        },
                         onSelectTab = viewModel::selectTab,
                         onRunAiGrade = { viewModel.runHybridAutoGrade(forceOffline = false) },
                         onRunOfflineGrade = { viewModel.runHybridAutoGrade(forceOffline = true) },
                         onUpdateParams = viewModel::updateGradingParams,
                         onSelectLut = viewModel::selectLutPreset,
                         onLutIntensityChange = viewModel::updateLutIntensity,
+                        onUpdateTrimRange = viewModel::updateTrimRange,
+                        onApplyTrimFinished = viewModel::applyTrimToPreview,
+                        onSelectAudioMode = viewModel::selectAudioMode,
                         onSelectAspectRatio = viewModel::selectAspectRatio,
                         onSaveCustomPreset = viewModel::saveCustomPreset,
                         onApplyCustomPreset = viewModel::applyCustomPreset,
@@ -77,6 +95,8 @@ class MainActivity : AppCompatActivity() {
                         onSplitPositionChange = viewModel::updateSplitPosition,
                         onHoldOriginalChange = viewModel::setHoldOriginal,
                         onToggleMute = viewModel::toggleMute,
+                        onToggleHistogramOverlay = viewModel::toggleLiveHistogramOverlay,
+                        onExtractFrameToImage = viewModel::extractCurrentFrameToImageStudio,
                         onOpenExport = {
                             requestNotificationPermissionIfNeeded()
                             viewModel.openExportSheet()
@@ -87,13 +107,27 @@ class MainActivity : AppCompatActivity() {
                         onDismissExportErrorDialog = viewModel::dismissExportErrorDialog,
                         onSelectExportPreset = viewModel::selectExportPreset,
                         onUpdateCustomExport = viewModel::updateCustomExport,
-                        onStartExport = viewModel::startHardwareExport,
+                        onStartExport = { goHistory -> viewModel.startHardwareExport(switchToHistoryQueue = goHistory) },
                         onCancelExport = viewModel::cancelExport,
-                        onShareVideo = ::shareVideoUri,
-                        onOpenVideo = ::openVideoUri,
+                        onSelectActiveImageIndex = viewModel::selectActiveImageIndex,
+                        onUpdateImageConfig = viewModel::updateImageConfig,
+                        onImageSplitPositionChange = viewModel::updateImageSplitPosition,
+                        onRunAiPhotoAutoTune = { viewModel.runAiPhotoAutoTune(forceOffline = false) },
+                        onResetImageEnhancements = viewModel::resetImageEnhancements,
+                        onStartImageOptimizeQueue = {
+                            requestNotificationPermissionIfNeeded()
+                            viewModel.startImageOptimizationQueue()
+                        },
+                        onClearFinishedQueue = viewModel::clearFinishedQueue,
+                        onDeleteHistoryEntry = viewModel::deleteHistoryEntry,
+                        onClearHistory = viewModel::clearHistory,
+                        onShareMedia = ::shareMediaUri,
+                        onShareMultipleImages = ::shareMultipleImageUris,
+                        onOpenMedia = ::openMediaUri,
                         onOpenSettings = viewModel::openSettings,
                         onDismissSettings = viewModel::dismissSettings,
                         onSaveApiKey = viewModel::saveApiKey,
+                        onSaveModelId = viewModel::saveGeminiModelId,
                         onClearApiKey = viewModel::clearApiKey,
                         onTestApiKey = viewModel::testApiKey,
                         onSelectLanguage = { lang ->
@@ -134,18 +168,32 @@ class MainActivity : AppCompatActivity() {
         AppCompatDelegate.setApplicationLocales(locales)
     }
 
-    private fun shareVideoUri(uri: Uri) {
+    private fun shareMediaUri(uri: Uri, mimeType: String) {
         val intent = Intent(Intent.ACTION_SEND).apply {
-            type = "video/mp4"
+            type = mimeType.ifBlank { "*/*" }
             putExtra(Intent.EXTRA_STREAM, uri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
         startActivity(Intent.createChooser(intent, getString(R.string.action_share)))
     }
 
-    private fun openVideoUri(uri: Uri) {
+    private fun shareMultipleImageUris(uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        if (uris.size == 1) {
+            shareMediaUri(uris.first(), "image/*")
+            return
+        }
+        val intent = Intent(Intent.ACTION_SEND_MULTIPLE).apply {
+            type = "image/*"
+            putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList(uris))
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        startActivity(Intent.createChooser(intent, getString(R.string.action_share_all)))
+    }
+
+    private fun openMediaUri(uri: Uri, mimeType: String) {
         val intent = Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(uri, "video/mp4")
+            setDataAndType(uri, mimeType.ifBlank { "*/*" })
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
         runCatching { startActivity(intent) }

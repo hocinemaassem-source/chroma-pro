@@ -13,8 +13,8 @@ android {
         applicationId = "com.chromapro.studio"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "2.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -91,6 +91,8 @@ dependencies {
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.androidx.security.crypto)
+    implementation(libs.androidx.exifinterface)
+    implementation(libs.androidx.heifwriter)
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)

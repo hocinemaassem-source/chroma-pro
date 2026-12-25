@@ -25,21 +25,23 @@ import com.chromapro.studio.model.AspectRatioOption
 import com.chromapro.studio.model.CinematicLutPreset
 import com.chromapro.studio.model.ColorGradingParams
 import com.chromapro.studio.model.ExportConfig
+import com.chromapro.studio.model.VideoAudioMode
 import com.chromapro.studio.model.VideoMetadata
+import com.chromapro.studio.model.VideoTrimRange
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import java.io.File
 
 /**
- * Crash-proof hardware-accelerated GPU video export & smart compression pipeline
- * built on Media3 Transformer.
+ * Crash-proof hardware-accelerated GPU video & audio export pipeline built on Media3 Transformer.
  *
  * Guarantees:
  * - ALWAYS constructs Transformer.Builder and calls transformer.start() on Dispatchers.Main (Main Looper)
- * - Always renders to a writable temporary MP4 directly inside context.cacheDir
- * - Copies finished MP4 to MediaStore (Movies/ChromaPro) ONLY inside onCompleted(), then deletes temp file
- * - Wraps every step in try/catch + Transformer.Listener.onError with full copyable diagnostics
+ * - Always renders to a writable temp file directly in context.cacheDir
+ * - Copies finished output to MediaStore (Movies/HConverter or Music/HConverter) ONLY inside onCompleted()
+ * - Supports Trim (ClippingConfiguration), Mute Audio (setRemoveAudio), Extract Audio Only (M4A/AAC),
+ *   Aspect Ratio Framing (Original / 9:16 / 16:9 / 1:1 / 4:5), and GPU LUT/Color Shaders
  */
 @OptIn(UnstableApi::class)
 class VideoExportManager(
@@ -60,13 +62,14 @@ class VideoExportManager(
         lutPreset: CinematicLutPreset,
         lutIntensity: Float,
         aspectRatio: AspectRatioOption,
+        trimRange: VideoTrimRange = VideoTrimRange(),
+        audioMode: VideoAudioMode = VideoAudioMode.KEEP_AUDIO,
         exportConfig: ExportConfig,
         onProgress: (Int) -> Unit,
         onSaving: () -> Unit,
-        onCompleted: (SavedVideoResult) -> Unit,
+        onCompleted: (SavedMediaResult) -> Unit,
         onError: (userMessage: String, technicalDetails: String) -> Unit
     ) {
-        // Force Media3 Transformer creation and start() strictly onto the Main Looper
         scope.launch(Dispatchers.Main) {
             startExportOnMainThread(
                 scope = scope,
@@ -76,6 +79,8 @@ class VideoExportManager(
                 lutPreset = lutPreset,
                 lutIntensity = lutIntensity,
                 aspectRatio = aspectRatio,
+                trimRange = trimRange,
+                audioMode = audioMode,
                 exportConfig = exportConfig,
                 onProgress = onProgress,
                 onSaving = onSaving,
@@ -93,66 +98,98 @@ class VideoExportManager(
         lutPreset: CinematicLutPreset,
         lutIntensity: Float,
         aspectRatio: AspectRatioOption,
+        trimRange: VideoTrimRange,
+        audioMode: VideoAudioMode,
         exportConfig: ExportConfig,
         onProgress: (Int) -> Unit,
         onSaving: () -> Unit,
-        onCompleted: (SavedVideoResult) -> Unit,
+        onCompleted: (SavedMediaResult) -> Unit,
         onError: (userMessage: String, technicalDetails: String) -> Unit
     ) {
         cancelOnMainThread()
 
+        val isAudioOnly = audioMode == VideoAudioMode.EXTRACT_AUDIO_ONLY
+        val ext = if (isAudioOnly) "m4a" else "mp4"
+
         val tempFile = try {
             val cacheDir = context.cacheDir
             if (!cacheDir.exists()) cacheDir.mkdirs()
-            File(cacheDir, "export_${System.currentTimeMillis()}.mp4")
+            File(cacheDir, "export_${System.currentTimeMillis()}.$ext")
         } catch (t: Throwable) {
             onError(
                 t.localizedMessage ?: "Failed to create temporary export file in cacheDir",
-                formatTechnicalDetails("CacheSetup", t, metadata, exportConfig, aspectRatio)
+                formatTechnicalDetails("CacheSetup", t, metadata, exportConfig, aspectRatio, audioMode)
             )
             return
         }
         activeTempFile = tempFile
 
         try {
-            val videoEffects = mutableListOf<Effect>()
-            val targetDims = exportConfig.resolveTargetDimensions(
-                sourceWidth = metadata.displayWidth,
-                sourceHeight = metadata.displayHeight,
-                aspectRatio = aspectRatio
-            )
-            if (targetDims != null) {
-                videoEffects += Presentation.createForWidthAndHeight(
-                    targetDims.first,
-                    targetDims.second,
-                    Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP
+            val mediaItemBuilder = MediaItem.Builder().setUri(sourceUri)
+            if (trimRange.hasActiveTrim(metadata.durationMs)) {
+                val safeStart = trimRange.startMs.coerceIn(0L, metadata.durationMs)
+                val safeEnd = if (trimRange.endMs <= 0L) {
+                    metadata.durationMs
+                } else {
+                    trimRange.endMs.coerceIn(safeStart + 200L, metadata.durationMs)
+                }
+                mediaItemBuilder.setClippingConfiguration(
+                    MediaItem.ClippingConfiguration.Builder()
+                        .setStartPositionMs(safeStart)
+                        .setEndPositionMs(safeEnd)
+                        .build()
                 )
             }
-            videoEffects += ChromaColorGlEffect.forExport(
-                params = gradingParams,
-                lutPreset = lutPreset,
-                lutIntensity = lutIntensity,
-                hdrToneSafe = metadata.isHdr
-            )
+            val mediaItem = mediaItemBuilder.build()
 
-            val editedMediaItem = EditedMediaItem.Builder(MediaItem.fromUri(sourceUri))
-                .setEffects(Effects(/* audioProcessors= */ emptyList(), videoEffects))
-                .build()
+            val editedItemBuilder = EditedMediaItem.Builder(mediaItem)
+            if (isAudioOnly) {
+                editedItemBuilder.setRemoveVideo(true)
+            } else {
+                if (audioMode == VideoAudioMode.MUTE_AUDIO) {
+                    editedItemBuilder.setRemoveAudio(true)
+                }
+                val videoEffects = mutableListOf<Effect>()
+                val targetDims = exportConfig.resolveTargetDimensions(
+                    sourceWidth = metadata.displayWidth,
+                    sourceHeight = metadata.displayHeight,
+                    aspectRatio = aspectRatio
+                )
+                if (targetDims != null) {
+                    videoEffects += Presentation.createForWidthAndHeight(
+                        targetDims.first,
+                        targetDims.second,
+                        Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP
+                    )
+                }
+                videoEffects += ChromaColorGlEffect.forExport(
+                    params = gradingParams,
+                    lutPreset = lutPreset,
+                    lutIntensity = lutIntensity,
+                    hdrToneSafe = metadata.isHdr
+                )
+                editedItemBuilder.setEffects(Effects(/* audioProcessors= */ emptyList(), videoEffects))
+            }
+            val editedMediaItem = editedItemBuilder.build()
 
-            val videoEncoderSettings = VideoEncoderSettings.Builder()
-                .setBitrate(exportConfig.videoBitrateBps)
-                .build()
-
-            val encoderFactory = DefaultEncoderFactory.Builder(context)
-                .setRequestedVideoEncoderSettings(videoEncoderSettings)
-                .setEnableFallback(true)
-                .build()
-
-            val transformer = Transformer.Builder(context)
+            val transformerBuilder = Transformer.Builder(context)
                 .setLooper(Looper.getMainLooper())
-                .setVideoMimeType(exportConfig.codec.mimeType)
                 .setAudioMimeType(MimeTypes.AUDIO_AAC)
-                .setEncoderFactory(encoderFactory)
+
+            if (!isAudioOnly) {
+                val videoEncoderSettings = VideoEncoderSettings.Builder()
+                    .setBitrate(exportConfig.videoBitrateBps)
+                    .build()
+                val encoderFactory = DefaultEncoderFactory.Builder(context)
+                    .setRequestedVideoEncoderSettings(videoEncoderSettings)
+                    .setEnableFallback(true)
+                    .build()
+                transformerBuilder
+                    .setVideoMimeType(exportConfig.codec.mimeType)
+                    .setEncoderFactory(encoderFactory)
+            }
+
+            val transformer = transformerBuilder
                 .addListener(object : Transformer.Listener {
                     override fun onCompleted(composition: Composition, exportResult: ExportResult) {
                         stopProgressPolling()
@@ -161,10 +198,17 @@ class VideoExportManager(
                         onSaving()
                         scope.launch(Dispatchers.Main) {
                             try {
-                                val saved = mediaStoreSaver.saveExportedVideo(
-                                    tempMp4File = tempFile,
-                                    presetSlug = exportConfig.presetId.name
-                                )
+                                val saved = if (isAudioOnly) {
+                                    mediaStoreSaver.saveExportedAudio(
+                                        tempM4aFile = tempFile,
+                                        sourceName = metadata.displayName
+                                    )
+                                } else {
+                                    mediaStoreSaver.saveExportedVideo(
+                                        tempMp4File = tempFile,
+                                        presetSlug = exportConfig.presetId.name
+                                    )
+                                }
                                 runCatching { tempFile.delete() }
                                 activeTempFile = null
                                 onCompleted(saved)
@@ -172,8 +216,8 @@ class VideoExportManager(
                                 runCatching { tempFile.delete() }
                                 activeTempFile = null
                                 onError(
-                                    t.localizedMessage ?: "Failed to save video to Movies/ChromaPro",
-                                    formatTechnicalDetails("MediaStoreSave", t, metadata, exportConfig, aspectRatio)
+                                    t.localizedMessage ?: "Failed to save output to HConverter gallery",
+                                    formatTechnicalDetails("MediaStoreSave", t, metadata, exportConfig, aspectRatio, audioMode)
                                 )
                             }
                         }
@@ -197,7 +241,8 @@ class VideoExportManager(
                                 throwable = exportException,
                                 metadata = metadata,
                                 config = exportConfig,
-                                aspectRatio = aspectRatio
+                                aspectRatio = aspectRatio,
+                                audioMode = audioMode
                             )
                         )
                     }
@@ -205,7 +250,7 @@ class VideoExportManager(
                 .build()
 
             activeTransformer = transformer
-            if (metadata.isHdr) {
+            if (!isAudioOnly && metadata.isHdr) {
                 val sequence = EditedMediaItemSequence.Builder(editedMediaItem).build()
                 val composition = Composition.Builder(sequence)
                     .setHdrMode(Composition.HDR_MODE_TONE_MAP_HDR_TO_SDR_USING_OPEN_GL)
@@ -222,7 +267,7 @@ class VideoExportManager(
             activeTempFile = null
             onError(
                 t.localizedMessage ?: "Export pipeline initialization error",
-                formatTechnicalDetails("TransformerStart", t, metadata, exportConfig, aspectRatio)
+                formatTechnicalDetails("TransformerStart", t, metadata, exportConfig, aspectRatio, audioMode)
             )
         }
     }
@@ -254,7 +299,6 @@ class VideoExportManager(
                         onProgress(progressHolder.progress.coerceIn(0, 99))
                     }
                 } catch (_: Throwable) {
-                    // Ignore transient polling errors if transformer just finished
                 }
                 mainHandler.postDelayed(this, 160L)
             }
@@ -273,7 +317,8 @@ class VideoExportManager(
         throwable: Throwable,
         metadata: VideoMetadata,
         config: ExportConfig,
-        aspectRatio: AspectRatioOption
+        aspectRatio: AspectRatioOption,
+        audioMode: VideoAudioMode
     ): String {
         val causeChain = buildString {
             var current: Throwable? = throwable
@@ -288,7 +333,7 @@ class VideoExportManager(
         return """
 Stage: $stage
 Source: ${metadata.displayWidth}x${metadata.displayHeight} (${metadata.rotationDegrees}deg, ${metadata.colorTransferName})
-Target: ${config.presetId.name} | ${config.resolution.label} | ${aspectRatio.shortLabel} | ${config.codec.label} @ ${config.videoBitrateMbps} Mbps
+Target: ${config.presetId.name} | ${config.resolution.label} | ${aspectRatio.shortLabel} | ${audioMode.name} | ${config.codec.label} @ ${config.videoBitrateMbps} Mbps
 Thread: ${Thread.currentThread().name}
 Error:
 $causeChain

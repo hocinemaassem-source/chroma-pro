@@ -25,18 +25,25 @@ import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.IosShare
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.MovieCreation
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -66,14 +73,20 @@ import com.chromapro.studio.model.AspectRatioOption
 import com.chromapro.studio.model.CinematicLutPreset
 import com.chromapro.studio.model.ColorGradingParams
 import com.chromapro.studio.model.ExportPresetId
+import com.chromapro.studio.model.HomeTab
+import com.chromapro.studio.model.ImageOptimizeConfig
 import com.chromapro.studio.model.LiveLumaEstimator
 import com.chromapro.studio.model.StudioTab
 import com.chromapro.studio.model.StudioUiState
 import com.chromapro.studio.model.TargetResolution
+import com.chromapro.studio.model.VideoAudioMode
 import com.chromapro.studio.model.VideoCodec
 import com.chromapro.studio.security.CustomUserPreset
+import com.chromapro.studio.security.PresetKind
 import com.chromapro.studio.ui.components.ExportBottomSheet
 import com.chromapro.studio.ui.components.GradingControlsPanel
+import com.chromapro.studio.ui.components.HistoryTab
+import com.chromapro.studio.ui.components.ImageStudioTab
 import com.chromapro.studio.ui.components.SettingsDialog
 import com.chromapro.studio.ui.components.TechnicalMetadataRow
 import com.chromapro.studio.ui.components.VideoPreviewViewport
@@ -84,15 +97,20 @@ import com.chromapro.studio.ui.theme.ChromaColors
 fun StudioScreen(
     state: StudioUiState,
     player: ExoPlayer,
+    onSelectHomeTab: (HomeTab) -> Unit,
     onPickVideo: () -> Unit,
+    onPickImages: () -> Unit,
     onSelectTab: (StudioTab) -> Unit,
     onRunAiGrade: () -> Unit,
     onRunOfflineGrade: () -> Unit,
     onUpdateParams: ((ColorGradingParams) -> ColorGradingParams) -> Unit,
     onSelectLut: (CinematicLutPreset) -> Unit,
     onLutIntensityChange: (Float) -> Unit,
+    onUpdateTrimRange: (Long, Long) -> Unit,
+    onApplyTrimFinished: () -> Unit,
+    onSelectAudioMode: (VideoAudioMode) -> Unit,
     onSelectAspectRatio: (AspectRatioOption) -> Unit,
-    onSaveCustomPreset: (String) -> Unit,
+    onSaveCustomPreset: (String, PresetKind) -> Unit,
     onApplyCustomPreset: (CustomUserPreset) -> Unit,
     onDeleteCustomPreset: (String) -> Unit,
     onResetGrading: () -> Unit,
@@ -100,6 +118,8 @@ fun StudioScreen(
     onSplitPositionChange: (Float) -> Unit,
     onHoldOriginalChange: (Boolean) -> Unit,
     onToggleMute: () -> Unit,
+    onToggleHistogramOverlay: () -> Unit,
+    onExtractFrameToImage: () -> Unit,
     onOpenExport: () -> Unit,
     onEnterExportPreview: () -> Unit,
     onExitExportPreview: (Boolean) -> Unit,
@@ -107,15 +127,29 @@ fun StudioScreen(
     onDismissExportErrorDialog: () -> Unit,
     onSelectExportPreset: (ExportPresetId) -> Unit,
     onUpdateCustomExport: (TargetResolution?, Float?, VideoCodec?) -> Unit,
-    onStartExport: () -> Unit,
+    onStartExport: (Boolean) -> Unit,
     onCancelExport: () -> Unit,
-    onShareVideo: (Uri) -> Unit,
-    onOpenVideo: (Uri) -> Unit,
+    // Image studio callbacks
+    onSelectActiveImageIndex: (Int) -> Unit,
+    onUpdateImageConfig: ((ImageOptimizeConfig) -> ImageOptimizeConfig) -> Unit,
+    onImageSplitPositionChange: (Float) -> Unit,
+    onRunAiPhotoAutoTune: () -> Unit,
+    onResetImageEnhancements: () -> Unit,
+    onStartImageOptimizeQueue: () -> Unit,
+    // History & Share callbacks
+    onClearFinishedQueue: () -> Unit,
+    onDeleteHistoryEntry: (String) -> Unit,
+    onClearHistory: () -> Unit,
+    onShareMedia: (Uri, String) -> Unit,
+    onShareMultipleImages: (List<Uri>) -> Unit,
+    onOpenMedia: (Uri, String) -> Unit,
+    // Settings & Errors
     onOpenSettings: () -> Unit,
     onDismissSettings: () -> Unit,
     onSaveApiKey: (String) -> Boolean,
+    onSaveModelId: (String) -> Unit,
     onClearApiKey: () -> Unit,
-    onTestApiKey: (String) -> Unit,
+    onTestApiKey: (String, String) -> Unit,
     onSelectLanguage: (AppLanguage) -> Unit,
     onDismissError: () -> Unit,
     onClearLastCrashLog: () -> Unit
@@ -135,6 +169,10 @@ fun StudioScreen(
                 lutIntensity = state.lutIntensity
             )
         }
+    }
+
+    val customImagePresets = remember(state.customPresets) {
+        state.customPresets.filter { it.kind == PresetKind.IMAGE }
     }
 
     Scaffold(
@@ -164,7 +202,7 @@ fun StudioScreen(
                     }
                 },
                 actions = {
-                    if (state.selectedVideoUri != null) {
+                    if (state.homeTab == HomeTab.VIDEO && state.selectedVideoUri != null) {
                         IconButton(onClick = onPickVideo) {
                             Icon(
                                 imageVector = Icons.Rounded.FolderOpen,
@@ -205,6 +243,66 @@ fun StudioScreen(
                     }
                 }
             )
+        },
+        bottomBar = {
+            NavigationBar(
+                containerColor = ChromaColors.SurfaceDark,
+                contentColor = ChromaColors.TextPrimary
+            ) {
+                NavigationBarItem(
+                    selected = state.homeTab == HomeTab.VIDEO,
+                    onClick = { onSelectHomeTab(HomeTab.VIDEO) },
+                    icon = { Icon(Icons.Rounded.VideoLibrary, contentDescription = null) },
+                    label = { Text(stringResource(R.string.nav_video), maxLines = 1) },
+                    colors = NavigationBarItemDefaults.colors(
+                        selectedIconColor = ChromaColors.CyanAccent,
+                        selectedTextColor = ChromaColors.CyanAccent,
+                        indicatorColor = ChromaColors.CyanMuted.copy(alpha = 0.55f),
+                        unselectedIconColor = ChromaColors.TextSecondary,
+                        unselectedTextColor = ChromaColors.TextSecondary
+                    )
+                )
+                NavigationBarItem(
+                    selected = state.homeTab == HomeTab.IMAGES,
+                    onClick = { onSelectHomeTab(HomeTab.IMAGES) },
+                    icon = { Icon(Icons.Rounded.Image, contentDescription = null) },
+                    label = { Text(stringResource(R.string.nav_images), maxLines = 1) },
+                    colors = NavigationBarItemDefaults.colors(
+                        selectedIconColor = ChromaColors.CyanAccent,
+                        selectedTextColor = ChromaColors.CyanAccent,
+                        indicatorColor = ChromaColors.CyanMuted.copy(alpha = 0.55f),
+                        unselectedIconColor = ChromaColors.TextSecondary,
+                        unselectedTextColor = ChromaColors.TextSecondary
+                    )
+                )
+                NavigationBarItem(
+                    selected = state.homeTab == HomeTab.HISTORY,
+                    onClick = { onSelectHomeTab(HomeTab.HISTORY) },
+                    icon = {
+                        if (state.queueSnapshot.isRunning) {
+                            BadgedBox(
+                                badge = {
+                                    Badge(containerColor = ChromaColors.AmberAccent) {
+                                        Text("${state.queueSnapshot.totalCount}")
+                                    }
+                                }
+                            ) {
+                                Icon(Icons.Rounded.History, contentDescription = null)
+                            }
+                        } else {
+                            Icon(Icons.Rounded.History, contentDescription = null)
+                        }
+                    },
+                    label = { Text(stringResource(R.string.nav_history), maxLines = 1) },
+                    colors = NavigationBarItemDefaults.colors(
+                        selectedIconColor = ChromaColors.CyanAccent,
+                        selectedTextColor = ChromaColors.CyanAccent,
+                        indicatorColor = ChromaColors.CyanMuted.copy(alpha = 0.55f),
+                        unselectedIconColor = ChromaColors.TextSecondary,
+                        unselectedTextColor = ChromaColors.TextSecondary
+                    )
+                )
+            }
         }
     ) { innerPadding ->
         Column(
@@ -243,86 +341,129 @@ fun StudioScreen(
                 }
             }
 
-            if (state.selectedVideoUri == null) {
-                EmptyStudioWelcome(onPickVideo = onPickVideo)
-            } else {
-                // Export Preview Banner when reviewing final grade & framing before saving
-                if (state.isExportPreviewMode) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(ChromaColors.CyanMuted.copy(alpha = 0.35f))
-                            .border(1.dp, ChromaColors.CyanAccent, RoundedCornerShape(14.dp))
-                            .padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Text(
-                            text = stringResource(R.string.export_preview_banner),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = ChromaColors.CyanAccent
+            when (state.homeTab) {
+                HomeTab.VIDEO -> {
+                    if (state.selectedVideoUri == null) {
+                        EmptyStudioWelcome(onPickVideo = onPickVideo)
+                    } else {
+                        if (state.isExportPreviewMode) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(ChromaColors.CyanMuted.copy(alpha = 0.35f))
+                                    .border(1.dp, ChromaColors.CyanAccent, RoundedCornerShape(14.dp))
+                                    .padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.export_preview_banner),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = ChromaColors.CyanAccent
+                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    OutlinedButton(
+                                        onClick = { onExitExportPreview(true) },
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Text(text = stringResource(R.string.action_back_to_export), maxLines = 1)
+                                    }
+                                    Button(
+                                        onClick = { onStartExport(false) },
+                                        modifier = Modifier.weight(1.2f),
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = ChromaColors.CyanAccent,
+                                            contentColor = ChromaColors.Obsidian
+                                        )
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.MovieCreation,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text(text = stringResource(R.string.export_start), maxLines = 1)
+                                    }
+                                }
+                            }
+                        }
+
+                        VideoPreviewViewport(
+                            player = player,
+                            compareSplitEnabled = state.compareSplitEnabled && !state.isExportPreviewMode,
+                            splitPosition = state.splitPosition,
+                            holdOriginal = state.holdOriginal && !state.isExportPreviewMode,
+                            isMuted = state.isMuted,
+                            showHistogramOverlay = state.showLiveHistogramOverlay,
+                            isCapturingFrame = state.isCapturingFrame,
+                            histogramStats = state.analysisResult?.histogramStats,
+                            liveLumaReading = liveLumaReading,
+                            onToggleCompare = onToggleCompare,
+                            onSplitPositionChange = onSplitPositionChange,
+                            onHoldOriginalChange = onHoldOriginalChange,
+                            onToggleMute = onToggleMute,
+                            onToggleHistogramOverlay = onToggleHistogramOverlay,
+                            onExtractFrameToImage = onExtractFrameToImage
                         )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            OutlinedButton(
-                                onClick = { onExitExportPreview(true) },
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Text(text = stringResource(R.string.action_back_to_export), maxLines = 1)
-                            }
-                            Button(
-                                onClick = onStartExport,
-                                modifier = Modifier.weight(1.2f),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = ChromaColors.CyanAccent,
-                                    contentColor = ChromaColors.Obsidian
-                                )
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.MovieCreation,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text(text = stringResource(R.string.export_start), maxLines = 1)
-                            }
+
+                        state.analysisResult?.let { analysis ->
+                            TechnicalMetadataRow(metadata = analysis.metadata)
+                        }
+
+                        if (!state.isExportPreviewMode) {
+                            GradingControlsPanel(
+                                state = state,
+                                onSelectTab = onSelectTab,
+                                onRunAiGrade = onRunAiGrade,
+                                onRunOfflineGrade = onRunOfflineGrade,
+                                onUpdateParams = onUpdateParams,
+                                onSelectLut = onSelectLut,
+                                onLutIntensityChange = onLutIntensityChange,
+                                onUpdateTrimRange = onUpdateTrimRange,
+                                onApplyTrimFinished = onApplyTrimFinished,
+                                onSelectAudioMode = onSelectAudioMode,
+                                onSelectAspectRatio = onSelectAspectRatio,
+                                onSaveCustomPreset = { name -> onSaveCustomPreset(name, PresetKind.VIDEO) },
+                                onApplyCustomPreset = onApplyCustomPreset,
+                                onDeleteCustomPreset = onDeleteCustomPreset,
+                                onReset = onResetGrading
+                            )
                         }
                     }
                 }
 
-                VideoPreviewViewport(
-                    player = player,
-                    compareSplitEnabled = state.compareSplitEnabled && !state.isExportPreviewMode,
-                    splitPosition = state.splitPosition,
-                    holdOriginal = state.holdOriginal && !state.isExportPreviewMode,
-                    isMuted = state.isMuted,
-                    liveLumaReading = liveLumaReading,
-                    onToggleCompare = onToggleCompare,
-                    onSplitPositionChange = onSplitPositionChange,
-                    onHoldOriginalChange = onHoldOriginalChange,
-                    onToggleMute = onToggleMute
-                )
-
-                state.analysisResult?.let { analysis ->
-                    TechnicalMetadataRow(metadata = analysis.metadata)
-                }
-
-                if (!state.isExportPreviewMode) {
-                    GradingControlsPanel(
-                        state = state,
-                        onSelectTab = onSelectTab,
-                        onRunAiGrade = onRunAiGrade,
-                        onRunOfflineGrade = onRunOfflineGrade,
-                        onUpdateParams = onUpdateParams,
-                        onSelectLut = onSelectLut,
-                        onLutIntensityChange = onLutIntensityChange,
-                        onSelectAspectRatio = onSelectAspectRatio,
-                        onSaveCustomPreset = onSaveCustomPreset,
+                HomeTab.IMAGES -> {
+                    ImageStudioTab(
+                        state = state.imageStudio,
+                        customImagePresets = customImagePresets,
+                        onPickImages = onPickImages,
+                        onSelectActiveIndex = onSelectActiveImageIndex,
+                        onUpdateConfig = onUpdateImageConfig,
+                        onSplitPositionChange = onImageSplitPositionChange,
+                        onRunAiPhotoAutoTune = onRunAiPhotoAutoTune,
+                        onResetEnhancements = onResetImageEnhancements,
+                        onSaveCustomImagePreset = { name -> onSaveCustomPreset(name, PresetKind.IMAGE) },
                         onApplyCustomPreset = onApplyCustomPreset,
                         onDeleteCustomPreset = onDeleteCustomPreset,
-                        onReset = onResetGrading
+                        onStartOptimizeQueue = onStartImageOptimizeQueue,
+                        onShareUris = onShareMultipleImages
+                    )
+                }
+
+                HomeTab.HISTORY -> {
+                    HistoryTab(
+                        queueSnapshot = state.queueSnapshot,
+                        historyEntries = state.exportHistory,
+                        onCancelQueue = onCancelExport,
+                        onClearFinishedQueue = onClearFinishedQueue,
+                        onShareBatchUris = onShareMultipleImages,
+                        onOpenEntry = onOpenMedia,
+                        onShareEntry = onShareMedia,
+                        onDeleteEntry = onDeleteHistoryEntry,
+                        onClearHistory = onClearHistory
                     )
                 }
             }
@@ -333,20 +474,23 @@ fun StudioScreen(
 
     if (state.showExportSheet) {
         val meta = state.analysisResult?.metadata
+        val totalDur = meta?.durationMs ?: 0L
         ExportBottomSheet(
             exportConfig = state.exportConfig,
             exportState = state.exportState,
             aspectRatio = state.aspectRatio,
+            audioMode = state.audioMode,
             sourceWidth = meta?.displayWidth ?: 1920,
             sourceHeight = meta?.displayHeight ?: 1080,
-            durationMs = meta?.durationMs ?: 0L,
+            effectiveDurationMs = state.trimRange.effectiveDurationMs(totalDur),
             onSelectPreset = onSelectExportPreset,
             onUpdateCustom = onUpdateCustomExport,
             onPreviewExport = onEnterExportPreview,
-            onStartExport = onStartExport,
+            onStartExport = { onStartExport(false) },
+            onQueueExport = { onStartExport(true) },
             onCancelExport = onCancelExport,
-            onShareVideo = onShareVideo,
-            onOpenVideo = onOpenVideo,
+            onShareMedia = onShareMedia,
+            onOpenMedia = onOpenMedia,
             onDismiss = onDismissExport
         )
     }
@@ -356,12 +500,14 @@ fun StudioScreen(
             hasApiKey = state.hasApiKey,
             savedKeyMasked = state.savedKeyMasked,
             storedEndpointLabel = state.apiKeyEndpointLabel,
+            geminiModelId = state.geminiModelId,
             saveStatusMessage = state.apiKeySaveMessage,
             saveStatusIsError = state.apiKeySaveIsError,
             isTestingKey = state.isTestingApiKey,
             apiKeyTestResult = state.apiKeyTestResult,
             selectedLanguage = state.appLanguage,
             onSaveApiKey = onSaveApiKey,
+            onSaveModelId = onSaveModelId,
             onClearApiKey = onClearApiKey,
             onTestApiKey = onTestApiKey,
             onSelectLanguage = onSelectLanguage,
@@ -369,7 +515,7 @@ fun StudioScreen(
         )
     }
 
-    // Copyable Export Error Dialog (never crashes on shader/codec failure)
+    // Copyable Export Error Dialog
     if (!state.exportErrorDialogDetails.isNullOrBlank()) {
         val clipboardManager = LocalClipboardManager.current
         var copied by remember(state.exportErrorDialogDetails) { mutableStateOf(false) }
@@ -414,15 +560,9 @@ fun StudioScreen(
                         contentColor = ChromaColors.Obsidian
                     )
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.ContentCopy,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp)
-                    )
+                    Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = stringResource(if (copied) R.string.action_copied else R.string.action_copy_error)
-                    )
+                    Text(text = stringResource(if (copied) R.string.action_copied else R.string.action_copy_error))
                 }
             },
             dismissButton = {
@@ -439,7 +579,7 @@ fun StudioScreen(
         var copiedCrash by remember(state.lastCrashLog) { mutableStateOf(false) }
 
         AlertDialog(
-            onDismissRequest = { /* Keep visible until user copies or clears */ },
+            onDismissRequest = { },
             containerColor = ChromaColors.SurfaceDark,
             titleContentColor = ChromaColors.AmberAccent,
             textContentColor = ChromaColors.TextPrimary,
@@ -480,23 +620,14 @@ fun StudioScreen(
                         contentColor = ChromaColors.Obsidian
                     )
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.ContentCopy,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp)
-                    )
+                    Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = stringResource(if (copiedCrash) R.string.action_copied else R.string.action_copy_error)
-                    )
+                    Text(text = stringResource(if (copiedCrash) R.string.action_copied else R.string.action_copy_error))
                 }
             },
             dismissButton = {
                 TextButton(onClick = onClearLastCrashLog) {
-                    Text(
-                        text = stringResource(R.string.action_clear),
-                        color = ChromaColors.RoseAccent
-                    )
+                    Text(text = stringResource(R.string.action_clear), color = ChromaColors.RoseAccent)
                 }
             }
         )
@@ -508,7 +639,7 @@ private fun EmptyStudioWelcome(onPickVideo: () -> Unit) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = 36.dp)
+            .padding(top = 28.dp)
             .clip(RoundedCornerShape(24.dp))
             .background(
                 Brush.verticalGradient(

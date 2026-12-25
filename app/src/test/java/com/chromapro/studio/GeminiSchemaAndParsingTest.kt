@@ -34,29 +34,36 @@ class GeminiSchemaAndParsingTest {
     }
 
     @Test
-    fun routesBothAqAndAizaKeysToGemini35FlashLiteHeaderAuth() {
+    fun routesBothAqAndAizaKeysToEditableGoogleAiStudioModelWithHeaderAuth() {
         val aqKey = "AQ.Ab8RN6SampleStudioKey123"
         val aizaKey = "AIzaSySampleStudioKey456"
 
         assertEquals("Google AI Studio (Header Auth)", GeminiColoristClient.detectEndpointLabel(aqKey))
         assertEquals("Google AI Studio (Header Auth)", GeminiColoristClient.detectEndpointLabel(aizaKey))
+        assertEquals("gemini-3.5-flash-lite", GeminiColoristClient.sanitizeModelId("  "))
+        assertEquals("gemini-2.5-flash", GeminiColoristClient.sanitizeModelId("models/gemini-2.5-flash"))
+
+        val defaultUrl = GeminiColoristClient.buildEndpointUrl()
         assertEquals(
             "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent",
-            GeminiColoristClient.GENERATE_CONTENT_ENDPOINT
+            defaultUrl
         )
-        assertFalse(GeminiColoristClient.GENERATE_CONTENT_ENDPOINT.contains("?key="))
-        assertFalse(GeminiColoristClient.GENERATE_CONTENT_ENDPOINT.contains("aiplatform.googleapis.com"))
+        assertFalse(defaultUrl.contains("?key="))
+        assertFalse(defaultUrl.contains("aiplatform.googleapis.com"))
     }
 
     @Test
-    fun testApiKeySendsAqKeyViaHeaderToGemini35FlashLite() = runTest {
+    fun testApiKeySendsAqKeyViaHeaderToConfiguredModel() = runTest {
         var capturedHeader: String? = null
+        var capturedModel: String? = null
 
         val fakeService = object : GeminiApiService {
             override suspend fun generateContent(
+                model: String,
                 apiKey: String,
                 request: GeminiGenerateContentRequest
             ): Response<GeminiGenerateContentResponse> {
+                capturedModel = model
                 capturedHeader = apiKey
                 return Response.success(
                     GeminiGenerateContentResponse(
@@ -71,12 +78,13 @@ class GeminiSchemaAndParsingTest {
         }
 
         val client = GeminiColoristClient(fakeService)
-        val result = client.testApiKey("  AQ.TestHeaderKey999\n")
+        val result = client.testApiKey("  AQ.TestHeaderKey999\n", modelId = "gemini-3.5-flash-lite")
 
         assertTrue(result.success)
         assertEquals(200, result.httpCode)
         assertEquals("Google AI Studio (Header Auth)", result.endpointLabel)
         assertEquals("AQ.TestHeaderKey999", capturedHeader)
+        assertEquals("gemini-3.5-flash-lite", capturedModel)
         assertTrue(result.message.contains("gemini-3.5-flash-lite"))
     }
 

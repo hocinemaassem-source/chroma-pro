@@ -2,6 +2,7 @@ package com.chromapro.studio.ai
 
 import android.util.Base64
 import com.chromapro.studio.model.ColorGradingParams
+import com.chromapro.studio.model.HistogramStats
 import com.chromapro.studio.model.VideoAnalysisResult
 import com.chromapro.studio.security.ApiKeyStore
 import kotlinx.coroutines.Dispatchers
@@ -19,12 +20,12 @@ import retrofit2.converter.kotlinx.serialization.asConverterFactory
 import java.util.concurrent.TimeUnit
 
 /**
- * Google AI Studio Gemini Client (`gemini-3.5-flash-lite`) using `x-goog-api-key`
- * HTTP header authentication for ALL keys (`AQ.` and `AIza...`).
+ * Google AI Studio Gemini Client (default model `gemini-3.5-flash-lite`, editable in Settings)
+ * using `x-goog-api-key` HTTP header authentication for ALL keys (`AQ.` and `AIza...`).
  *
- * - Endpoint: https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent
  * - Never appends `?key=` to URLs
- * - Sends ONLY compressed local keyframes (< 100 KB each) + technical metadata
+ * - Never routes to Vertex AI
+ * - Supports both Video Keyframe Color Grading and Photo Auto-Tune on tiny thumbnails (<100 KB)
  */
 class GeminiColoristClient(
     private val service: GeminiApiService = createDefaultService()
@@ -33,10 +34,12 @@ class GeminiColoristClient(
     suspend fun requestColorGrade(
         apiKey: String,
         analysis: VideoAnalysisResult,
-        isArabic: Boolean
+        isArabic: Boolean,
+        modelId: String = DEFAULT_MODEL_ID
     ): ColorGradingParams = withContext(Dispatchers.IO) {
         val cleanKey = ApiKeyStore.cleanKeyInput(apiKey)
         require(cleanKey.isNotEmpty()) { "Google AI Studio API key is empty" }
+        val resolvedModel = sanitizeModelId(modelId)
 
         val parts = mutableListOf<GeminiPart>()
         parts += GeminiPart(text = buildMetadataPrompt(analysis, isArabic))
@@ -68,7 +71,78 @@ class GeminiColoristClient(
             )
         )
 
-        val httpResponse = service.generateContent(apiKey = cleanKey, request = request)
+        executeGradingCall(resolvedModel, cleanKey, request)
+    }
+
+    /**
+     * AI Photo Auto-Tune: sends ONLY a tiny compressed thumbnail (< 80 KB) + local histogram stats
+     * to Google AI Studio via `x-goog-api-key` header and returns structured photo sliders.
+     */
+    suspend fun requestPhotoAutoTune(
+        apiKey: String,
+        thumbnailJpeg: ByteArray,
+        width: Int,
+        height: Int,
+        stats: HistogramStats,
+        isArabic: Boolean,
+        modelId: String = DEFAULT_MODEL_ID
+    ): ColorGradingParams = withContext(Dispatchers.IO) {
+        val cleanKey = ApiKeyStore.cleanKeyInput(apiKey)
+        require(cleanKey.isNotEmpty()) { "Google AI Studio API key is empty" }
+        val resolvedModel = sanitizeModelId(modelId)
+
+        val encoded = Base64.encodeToString(thumbnailJpeg, Base64.NO_WRAP)
+        val lang = if (isArabic) "Arabic" else "English"
+        val prompt = """
+Photo Technical Metadata:
+- Dimensions: ${width}x${height}
+- Mean Luma: ${"%.3f".format(java.util.Locale.US, stats.meanLuma)} (P05=${"%.2f".format(java.util.Locale.US, stats.lumaP05)}, P95=${"%.2f".format(java.util.Locale.US, stats.lumaP95)})
+- Shadow Clipped: ${"%.1f".format(java.util.Locale.US, stats.shadowClipFraction * 100f)}% | Highlight Clipped: ${"%.1f".format(java.util.Locale.US, stats.highlightClipFraction * 100f)}%
+- Mean RGB: R=${"%.2f".format(java.util.Locale.US, stats.meanRed)}, G=${"%.2f".format(java.util.Locale.US, stats.meanGreen)}, B=${"%.2f".format(java.util.Locale.US, stats.meanBlue)}
+- Mean Saturation: ${"%.2f".format(java.util.Locale.US, stats.meanSaturation)} | Skin Fraction: ${"%.1f".format(java.util.Locale.US, stats.skinPixelFraction * 100f)}%
+- Requested Reasoning Language: $lang
+
+Auto-tune this photograph for maximum perceptual clarity, natural skin tones, and balanced contrast before compression. Return ONLY valid JSON.
+        """.trimIndent()
+
+        val request = GeminiGenerateContentRequest(
+            systemInstruction = GeminiContent(
+                parts = listOf(GeminiPart(text = buildSystemInstruction(isArabic)))
+            ),
+            contents = listOf(
+                GeminiContent(
+                    role = "user",
+                    parts = listOf(
+                        GeminiPart(text = prompt),
+                        GeminiPart(
+                            inlineData = GeminiInlineData(
+                                mimeType = "image/jpeg",
+                                data = encoded
+                            )
+                        )
+                    )
+                )
+            ),
+            generationConfig = GeminiGenerationConfig(
+                temperature = 0.2f,
+                responseMimeType = "application/json",
+                responseSchema = buildGradingResponseSchema()
+            )
+        )
+
+        executeGradingCall(resolvedModel, cleanKey, request)
+    }
+
+    private suspend fun executeGradingCall(
+        resolvedModel: String,
+        cleanKey: String,
+        request: GeminiGenerateContentRequest
+    ): ColorGradingParams {
+        val httpResponse = service.generateContent(
+            model = resolvedModel,
+            apiKey = cleanKey,
+            request = request
+        )
         if (!httpResponse.isSuccessful) {
             val errDetail = extractErrorMessage(runCatching { httpResponse.errorBody()?.string() }.getOrNull())
             throw IllegalStateException("HTTP ${httpResponse.code()}: ${errDetail ?: httpResponse.message()}")
@@ -89,15 +163,19 @@ class GeminiColoristClient(
             ?.text
             ?: throw IllegalStateException("No structured JSON candidate returned")
 
-        parseGradingJson(rawJsonText)
+        return parseGradingJson(rawJsonText)
     }
 
     /**
      * Tests any Google AI Studio key (`AQ.` or `AIza...`) via `x-goog-api-key` header
-     * against https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent
+     * against the configured model (default: gemini-3.5-flash-lite).
      */
-    suspend fun testApiKey(apiKey: String): ApiKeyTestResult = withContext(Dispatchers.IO) {
+    suspend fun testApiKey(
+        apiKey: String,
+        modelId: String = DEFAULT_MODEL_ID
+    ): ApiKeyTestResult = withContext(Dispatchers.IO) {
         val cleanKey = ApiKeyStore.cleanKeyInput(apiKey)
+        val resolvedModel = sanitizeModelId(modelId)
         if (cleanKey.isEmpty()) {
             return@withContext ApiKeyTestResult(
                 success = false,
@@ -109,6 +187,7 @@ class GeminiColoristClient(
 
         try {
             val response = service.generateContent(
+                model = resolvedModel,
                 apiKey = cleanKey,
                 request = GeminiGenerateContentRequest(
                     contents = listOf(
@@ -136,9 +215,9 @@ class GeminiColoristClient(
                     httpCode = code,
                     endpointLabel = ENDPOINT_LABEL,
                     message = if (reply.isNotEmpty()) {
-                        "HTTP $code OK ($MODEL_ID: $reply)"
+                        "HTTP $code OK ($resolvedModel: $reply)"
                     } else {
-                        "HTTP $code OK ($MODEL_ID)"
+                        "HTTP $code OK ($resolvedModel)"
                     }
                 )
             } else {
@@ -148,7 +227,7 @@ class GeminiColoristClient(
                     success = false,
                     httpCode = code,
                     endpointLabel = ENDPOINT_LABEL,
-                    message = "HTTP $code: $err"
+                    message = "HTTP $code ($resolvedModel): $err"
                 )
             }
         } catch (t: Throwable) {
@@ -162,11 +241,21 @@ class GeminiColoristClient(
     }
 
     companion object {
-        const val MODEL_ID = "gemini-3.5-flash-lite"
+        const val DEFAULT_MODEL_ID = "gemini-3.5-flash-lite"
         const val AI_STUDIO_BASE_URL = "https://generativelanguage.googleapis.com/"
-        const val GENERATE_CONTENT_ENDPOINT =
-            "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent"
         const val ENDPOINT_LABEL = "Google AI Studio (Header Auth)"
+
+        fun sanitizeModelId(raw: String?): String {
+            val cleaned = raw?.trim()
+                ?.removePrefix("models/")
+                ?.replace(Regex("[^a-zA-Z0-9._-]"), "")
+                .orEmpty()
+            return cleaned.ifEmpty { DEFAULT_MODEL_ID }
+        }
+
+        fun buildEndpointUrl(modelId: String = DEFAULT_MODEL_ID): String {
+            return "${AI_STUDIO_BASE_URL}v1beta/models/${sanitizeModelId(modelId)}:generateContent"
+        }
 
         val json: Json = Json {
             ignoreUnknownKeys = true
@@ -200,9 +289,6 @@ class GeminiColoristClient(
                 .create(GeminiApiService::class.java)
         }
 
-        /**
-         * Strict OpenAPI/Gemini responseSchema guaranteeing exact JSON fields and types.
-         */
         fun buildGradingResponseSchema(): JsonObject = buildJsonObject {
             put("type", "OBJECT")
             put(
@@ -242,7 +328,7 @@ class GeminiColoristClient(
                     })
                     put("skinToneProtect", buildJsonObject {
                         put("type", "BOOLEAN")
-                        put("description", "Enable GPU skin-tone saturation guard")
+                        put("description", "Enable skin-tone saturation guard")
                     })
                     put("reasoning", buildJsonObject {
                         put("type", "STRING")
@@ -274,14 +360,14 @@ class GeminiColoristClient(
                 "Write the 'reasoning' field in clear, concise English."
             }
             return """
-You are a Senior DaVinci Resolve Colorist inside CHROMA PRO, a native mobile color grading studio.
-Analyze the provided downscaled video keyframes and technical metadata and return ONLY a JSON object matching the schema.
+You are a Senior DaVinci Resolve Colorist & Photo Retoucher inside H converter, a native mobile optimization studio.
+Analyze the provided downscaled frames/photo and technical metadata and return ONLY a JSON object matching the schema.
 
 Strict Grading Rules:
 1. Protect human skin tones: ALWAYS set skinToneProtect=true when faces/skin appear, and avoid heavy saturation or orange shifts.
 2. Avoid oversaturation or crushed blacks: keep contrast usually within 0.90..1.25 and saturation within 0.85..1.22 unless footage is severely log/flat.
 3. HDR-to-SDR safety: when isHdr=true or highlights clipping > 5%, pull highlights negative (-0.15 to -0.45) and avoid pushing exposure high.
-4. Keep sharpness tasteful (0.05..0.28); use <= 0.10 on noisy low-light scenes.
+4. Keep sharpness tasteful (0.05..0.30); use <= 0.10 on noisy low-light scenes.
 5. $langDirective
             """.trimIndent()
         }
@@ -305,10 +391,6 @@ Grade these ${analysis.keyframes.size} keyframes with cinematic balance and retu
             """.trimIndent()
         }
 
-        /**
-         * Parses Gemini structured JSON output (tolerating accidental markdown code fences)
-         * and enforces safe parameter bounds via [ColorGradingParams.sanitized].
-         */
         fun parseGradingJson(rawText: String): ColorGradingParams {
             val cleaned = rawText
                 .trim()

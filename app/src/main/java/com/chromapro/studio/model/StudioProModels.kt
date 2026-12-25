@@ -10,7 +10,7 @@ enum class CinematicLutPreset(val shaderId: Int) {
     WARM_FILM(2),
     CLEAN_VLOG(3),
     MOODY_DARK(4),
-    VIBRANT_HDR(5),
+    VIBRANT_HDR(5), // Displayed as "Crisp HDR"
     BW_NOIR(6);
 
     companion object {
@@ -28,12 +28,37 @@ enum class AspectRatioOption(val ratio: Float?, val shortLabel: String) {
     ORIGINAL(null, "Original"),
     REELS_9_16(9f / 16f, "9:16"),
     YOUTUBE_16_9(16f / 9f, "16:9"),
-    SQUARE_1_1(1f, "1:1");
+    SQUARE_1_1(1f, "1:1"),
+    PORTRAIT_4_5(4f / 5f, "4:5");
 
     companion object {
         fun fromNameOrOriginal(name: String?): AspectRatioOption {
             return entries.firstOrNull { it.name == name } ?: ORIGINAL
         }
+    }
+}
+
+enum class VideoAudioMode {
+    KEEP_AUDIO,
+    MUTE_AUDIO,
+    EXTRACT_AUDIO_ONLY
+}
+
+data class VideoTrimRange(
+    val startMs: Long = 0L,
+    val endMs: Long = 0L
+) {
+    fun hasActiveTrim(durationMs: Long): Boolean {
+        if (durationMs <= 500L) return false
+        val effEnd = if (endMs <= 0L) durationMs else endMs.coerceAtMost(durationMs)
+        return startMs > 100L || effEnd < (durationMs - 100L)
+    }
+
+    fun effectiveDurationMs(totalDurationMs: Long): Long {
+        if (totalDurationMs <= 0L) return 0L
+        val safeStart = startMs.coerceIn(0L, totalDurationMs)
+        val safeEnd = if (endMs <= 0L) totalDurationMs else endMs.coerceIn(safeStart, totalDurationMs)
+        return (safeEnd - safeStart).coerceAtLeast(0L)
     }
 }
 
@@ -48,7 +73,10 @@ data class LiveLumaReading(
     val estimatedEvShift: Float,    // -2.0 .. +2.0
     val highlightHeadroom: Float,   // 0.0 .. 1.0
     val zone: ExposureZone
-)
+) {
+    val isHighlightClippingWarning: Boolean
+        get() = zone == ExposureZone.HOT_HIGHLIGHTS || highlightHeadroom < 0.06f
+}
 
 /**
  * Computes real-time graded luminance & EV indicator from local video histogram stats
@@ -76,7 +104,6 @@ object LiveLumaEstimator {
             CinematicLutPreset.BW_NOIR -> -0.04f * intensity
         }
 
-        // Approximate display-domain luminance shift matching our GLSL pipeline
         val expScale = Math.pow(2.0, p.exposure.toDouble() * 0.45).toFloat()
         var luma = (baseMeanLuma * expScale).coerceIn(0f, 1f)
         luma += p.shadows * 0.14f * (1f - luma)
