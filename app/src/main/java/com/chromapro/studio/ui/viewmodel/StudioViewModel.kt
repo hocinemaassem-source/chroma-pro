@@ -176,6 +176,75 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         _uiState.update { it.copy(homeTab = tab) }
     }
 
+    fun openQueueHub() {
+        if (player.isPlaying) {
+            player.pause()
+        }
+        _uiState.update {
+            it.copy(
+                homeTab = HomeTab.HISTORY,
+                showExportSheet = false,
+                isExportPreviewMode = false
+            )
+        }
+    }
+
+    fun exitVideoEditor() {
+        analyzeJob?.cancel()
+        gradeJob?.cancel()
+        runCatching {
+            player.pause()
+            if (!isExportActive()) {
+                player.stop()
+                player.clearMediaItems()
+            }
+        }
+        _uiState.update {
+            it.copy(
+                selectedVideoUri = null,
+                analysisResult = null,
+                isAnalyzingVideo = false,
+                isGrading = false,
+                showExportSheet = false,
+                isExportPreviewMode = false,
+                compareSplitEnabled = false,
+                holdOriginal = false,
+                errorBanner = null
+            )
+        }
+    }
+
+    fun exitPhotoEditor() {
+        imageInspectJob?.cancel()
+        imagePreviewJob?.cancel()
+        photoAiJob?.cancel()
+        val oldPreview = _uiState.value.imageStudio.preview
+        _uiState.update {
+            it.copy(
+                imageStudio = it.imageStudio.copy(
+                    selectedImages = emptyList(),
+                    activeIndex = 0,
+                    preview = null,
+                    isInspectingImages = false,
+                    isBuildingPreview = false,
+                    isAiTuningPhoto = false,
+                    photoAiSource = GradingSource.NONE,
+                    photoAiFallbackReason = null,
+                    statusBanner = null
+                )
+            )
+        }
+        if (oldPreview != null) {
+            viewModelScope.launch {
+                delay(120L)
+                runCatching {
+                    if (!oldPreview.originalBitmap.isRecycled) oldPreview.originalBitmap.recycle()
+                    if (!oldPreview.compressedBitmap.isRecycled) oldPreview.compressedBitmap.recycle()
+                }
+            }
+        }
+    }
+
     // -------------------------------------------------------------------------
     // VIDEO STUDIO
     // -------------------------------------------------------------------------
@@ -932,7 +1001,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         if (result.success && !result.sanitizedKey.isNullOrEmpty()) {
             val saved = result.sanitizedKey
             val okMsg = if (isArabicActive()) {
-                "تم حفظ المفتاح بنجاح ✓"
+                "تم حفظ المفتاح بنجاح"
             } else {
                 app.getString(R.string.settings_api_saved_ok)
             }

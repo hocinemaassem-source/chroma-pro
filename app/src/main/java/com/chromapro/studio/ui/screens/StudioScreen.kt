@@ -1,6 +1,12 @@
 package com.chromapro.studio.ui.screens
 
 import android.net.Uri
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -9,27 +15,32 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AutoFixHigh
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.History
-import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.IosShare
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.MovieCreation
+import androidx.compose.material.icons.rounded.PhotoLibrary
+import androidx.compose.material.icons.rounded.QueuePlayNext
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material3.AlertDialog
@@ -38,6 +49,7 @@ import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -46,11 +58,14 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -58,21 +73,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.media3.exoplayer.ExoPlayer
 import com.chromapro.studio.R
+import com.chromapro.studio.media.QueueItemStatus
 import com.chromapro.studio.model.AppLanguage
 import com.chromapro.studio.model.AspectRatioOption
 import com.chromapro.studio.model.CinematicLutPreset
 import com.chromapro.studio.model.ColorGradingParams
 import com.chromapro.studio.model.ExportPresetId
+import com.chromapro.studio.model.ExportUiState
 import com.chromapro.studio.model.HomeTab
 import com.chromapro.studio.model.ImageOptimizeConfig
 import com.chromapro.studio.model.LiveLumaEstimator
@@ -88,9 +102,15 @@ import com.chromapro.studio.ui.components.GradingControlsPanel
 import com.chromapro.studio.ui.components.HistoryTab
 import com.chromapro.studio.ui.components.ImageStudioTab
 import com.chromapro.studio.ui.components.SettingsDialog
+import com.chromapro.studio.ui.components.StudioBrandEmblem
+import com.chromapro.studio.ui.components.StudioEmptyStateCard
+import com.chromapro.studio.ui.components.StudioErrorBanner
+import com.chromapro.studio.ui.components.StudioLoadingCard
+import com.chromapro.studio.ui.components.StudioSnackbarHost
 import com.chromapro.studio.ui.components.TechnicalMetadataRow
 import com.chromapro.studio.ui.components.VideoPreviewViewport
-import com.chromapro.studio.ui.theme.ChromaColors
+import com.chromapro.studio.ui.theme.StudioColors
+import com.chromapro.studio.ui.theme.StudioTextStyles
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -98,6 +118,9 @@ fun StudioScreen(
     state: StudioUiState,
     player: ExoPlayer,
     onSelectHomeTab: (HomeTab) -> Unit,
+    onOpenQueueHub: () -> Unit,
+    onExitVideoEditor: () -> Unit,
+    onExitPhotoEditor: () -> Unit,
     onPickVideo: () -> Unit,
     onPickImages: () -> Unit,
     onSelectTab: (StudioTab) -> Unit,
@@ -154,6 +177,58 @@ fun StudioScreen(
     onDismissError: () -> Unit,
     onClearLastCrashLog: () -> Unit
 ) {
+    val isInVideoEditor = state.homeTab == HomeTab.VIDEO && state.selectedVideoUri != null
+    val isInPhotoEditor = state.homeTab == HomeTab.IMAGES && state.imageStudio.selectedImages.isNotEmpty()
+    val showBottomBar = !isInVideoEditor && !isInPhotoEditor && !state.showSettingsDialog
+
+    val activeQueueCount = remember(state.queueSnapshot) {
+        state.queueSnapshot.items.count {
+            it.status == QueueItemStatus.QUEUED || it.status == QueueItemStatus.RUNNING
+        }
+    }
+
+    val snackbarHostState = remember { SnackbarHostState() }
+    val exportDoneLabel = stringResource(R.string.export_complete)
+
+    LaunchedEffect(state.exportState) {
+        val completed = state.exportState as? ExportUiState.Completed
+        if (completed != null && !state.showExportSheet) {
+            snackbarHostState.showSnackbar(
+                message = "$exportDoneLabel • ${completed.fileName}",
+                duration = SnackbarDuration.Short
+            )
+        }
+    }
+
+    LaunchedEffect(state.imageStudio.statusBanner) {
+        val banner = state.imageStudio.statusBanner
+        if (!banner.isNullOrBlank()) {
+            snackbarHostState.showSnackbar(
+                message = banner,
+                duration = SnackbarDuration.Short
+            )
+        }
+    }
+
+    // Hardware & Predictive Back handling across overlays, editors, and tabs
+    val interceptBack = state.isExportPreviewMode ||
+        state.showExportSheet ||
+        state.showSettingsDialog ||
+        isInVideoEditor ||
+        isInPhotoEditor ||
+        state.homeTab != HomeTab.VIDEO
+
+    BackHandler(enabled = interceptBack) {
+        when {
+            state.isExportPreviewMode -> onExitExportPreview(false)
+            state.showExportSheet -> onDismissExport()
+            state.showSettingsDialog -> onDismissSettings()
+            isInVideoEditor -> onExitVideoEditor()
+            isInPhotoEditor -> onExitPhotoEditor()
+            state.homeTab != HomeTab.VIDEO -> onSelectHomeTab(HomeTab.VIDEO)
+        }
+    }
+
     val liveLumaReading = remember(
         state.analysisResult,
         state.gradingParams,
@@ -176,131 +251,69 @@ fun StudioScreen(
     }
 
     Scaffold(
-        containerColor = ChromaColors.Obsidian,
+        containerColor = StudioColors.ObsidianDeep,
+        contentWindowInsets = WindowInsets.safeDrawing,
+        snackbarHost = { StudioSnackbarHost(hostState = snackbarHostState) },
         topBar = {
-            TopAppBar(
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = ChromaColors.Obsidian,
-                    titleContentColor = ChromaColors.TextPrimary
-                ),
-                title = {
-                    Column(modifier = Modifier.padding(end = 6.dp)) {
-                        Text(
-                            text = stringResource(R.string.app_name),
-                            style = MaterialTheme.typography.titleLarge,
-                            color = ChromaColors.CyanAccent,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = stringResource(R.string.studio_subtitle),
-                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
-                            color = ChromaColors.TextSecondary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(StudioColors.ObsidianDeep)
+                    .statusBarsPadding()
+            ) {
+                when {
+                    isInVideoEditor -> {
+                        VideoEditorTopBar(
+                            title = state.analysisResult?.metadata?.displayName
+                                ?: stringResource(R.string.app_name),
+                            canExport = state.analysisResult != null,
+                            onBack = onExitVideoEditor,
+                            onPickVideo = onPickVideo,
+                            onOpenExport = onOpenExport
                         )
                     }
-                },
-                actions = {
-                    if (state.homeTab == HomeTab.VIDEO && state.selectedVideoUri != null) {
-                        IconButton(onClick = onPickVideo) {
-                            Icon(
-                                imageVector = Icons.Rounded.FolderOpen,
-                                contentDescription = stringResource(R.string.action_change_video),
-                                tint = ChromaColors.TextSecondary
-                            )
+
+                    isInPhotoEditor -> {
+                        val photoTitle = if (state.imageStudio.selectedImages.size > 1) {
+                            stringResource(R.string.img_batch_count, state.imageStudio.selectedImages.size)
+                        } else {
+                            state.imageStudio.activeImage?.displayName
+                                ?: stringResource(R.string.nav_images)
                         }
-                        Button(
-                            onClick = onOpenExport,
-                            enabled = state.analysisResult != null,
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = ChromaColors.CyanAccent,
-                                contentColor = ChromaColors.Obsidian
-                            ),
-                            shape = RoundedCornerShape(10.dp),
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                            modifier = Modifier.padding(end = 2.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.IosShare,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(
-                                text = stringResource(R.string.action_export),
-                                style = MaterialTheme.typography.labelLarge,
-                                maxLines = 1
-                            )
-                        }
+                        PhotoEditorTopBar(
+                            title = photoTitle,
+                            activeQueueCount = activeQueueCount,
+                            onBack = onExitPhotoEditor,
+                            onPickImages = onPickImages,
+                            onOpenQueueHub = onOpenQueueHub
+                        )
                     }
-                    IconButton(onClick = onOpenSettings) {
-                        Icon(
-                            imageVector = Icons.Rounded.Settings,
-                            contentDescription = stringResource(R.string.action_settings),
-                            tint = if (state.hasApiKey) ChromaColors.CyanAccent else ChromaColors.AmberAccent
+
+                    else -> {
+                        HomeHubTopBar(
+                            activeQueueCount = activeQueueCount,
+                            hasApiKey = state.hasApiKey,
+                            onOpenQueueHub = onOpenQueueHub,
+                            onOpenSettings = onOpenSettings
                         )
                     }
                 }
-            )
+                HorizontalDivider(
+                    thickness = 1.dp,
+                    color = StudioColors.BorderSubtle
+                )
+            }
         },
         bottomBar = {
-            NavigationBar(
-                containerColor = ChromaColors.SurfaceDark,
-                contentColor = ChromaColors.TextPrimary
+            AnimatedVisibility(
+                visible = showBottomBar,
+                enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
+                exit = slideOutVertically(targetOffsetY = { it }) + fadeOut()
             ) {
-                NavigationBarItem(
-                    selected = state.homeTab == HomeTab.VIDEO,
-                    onClick = { onSelectHomeTab(HomeTab.VIDEO) },
-                    icon = { Icon(Icons.Rounded.VideoLibrary, contentDescription = null) },
-                    label = { Text(stringResource(R.string.nav_video), maxLines = 1) },
-                    colors = NavigationBarItemDefaults.colors(
-                        selectedIconColor = ChromaColors.CyanAccent,
-                        selectedTextColor = ChromaColors.CyanAccent,
-                        indicatorColor = ChromaColors.CyanMuted.copy(alpha = 0.55f),
-                        unselectedIconColor = ChromaColors.TextSecondary,
-                        unselectedTextColor = ChromaColors.TextSecondary
-                    )
-                )
-                NavigationBarItem(
-                    selected = state.homeTab == HomeTab.IMAGES,
-                    onClick = { onSelectHomeTab(HomeTab.IMAGES) },
-                    icon = { Icon(Icons.Rounded.Image, contentDescription = null) },
-                    label = { Text(stringResource(R.string.nav_images), maxLines = 1) },
-                    colors = NavigationBarItemDefaults.colors(
-                        selectedIconColor = ChromaColors.CyanAccent,
-                        selectedTextColor = ChromaColors.CyanAccent,
-                        indicatorColor = ChromaColors.CyanMuted.copy(alpha = 0.55f),
-                        unselectedIconColor = ChromaColors.TextSecondary,
-                        unselectedTextColor = ChromaColors.TextSecondary
-                    )
-                )
-                NavigationBarItem(
-                    selected = state.homeTab == HomeTab.HISTORY,
-                    onClick = { onSelectHomeTab(HomeTab.HISTORY) },
-                    icon = {
-                        if (state.queueSnapshot.isRunning) {
-                            BadgedBox(
-                                badge = {
-                                    Badge(containerColor = ChromaColors.AmberAccent) {
-                                        Text("${state.queueSnapshot.totalCount}")
-                                    }
-                                }
-                            ) {
-                                Icon(Icons.Rounded.History, contentDescription = null)
-                            }
-                        } else {
-                            Icon(Icons.Rounded.History, contentDescription = null)
-                        }
-                    },
-                    label = { Text(stringResource(R.string.nav_history), maxLines = 1) },
-                    colors = NavigationBarItemDefaults.colors(
-                        selectedIconColor = ChromaColors.CyanAccent,
-                        selectedTextColor = ChromaColors.CyanAccent,
-                        indicatorColor = ChromaColors.CyanMuted.copy(alpha = 0.55f),
-                        unselectedIconColor = ChromaColors.TextSecondary,
-                        unselectedTextColor = ChromaColors.TextSecondary
-                    )
+                StudioBottomNavigationBar(
+                    activeTab = state.homeTab,
+                    activeQueueCount = activeQueueCount,
+                    onSelectTab = onSelectHomeTab
                 )
             }
         }
@@ -309,57 +322,49 @@ fun StudioScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
+                .imePadding()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 10.dp),
+                .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             if (!state.errorBanner.isNullOrBlank()) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(ChromaColors.RoseAccent.copy(alpha = 0.16f))
-                        .border(1.dp, ChromaColors.RoseAccent.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        text = state.errorBanner,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = ChromaColors.RoseAccent,
-                        modifier = Modifier.weight(1f)
-                    )
-                    IconButton(onClick = onDismissError, modifier = Modifier.size(24.dp)) {
-                        Icon(
-                            imageVector = Icons.Rounded.Close,
-                            contentDescription = null,
-                            tint = ChromaColors.RoseAccent,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
-                }
+                StudioErrorBanner(
+                    message = state.errorBanner,
+                    onDismiss = onDismissError,
+                    onRetry = if (isInVideoEditor && state.analysisResult != null) onRunAiGrade else null
+                )
             }
 
             when (state.homeTab) {
                 HomeTab.VIDEO -> {
                     if (state.selectedVideoUri == null) {
-                        EmptyStudioWelcome(onPickVideo = onPickVideo)
+                        StudioEmptyStateCard(
+                            icon = Icons.Rounded.AutoFixHigh,
+                            title = stringResource(R.string.empty_title),
+                            description = stringResource(R.string.empty_description),
+                            primaryActionLabel = stringResource(R.string.action_import_video),
+                            primaryActionIcon = Icons.Rounded.VideoLibrary,
+                            onPrimaryAction = onPickVideo,
+                            modifier = Modifier.padding(top = 12.dp),
+                            footnoteText = stringResource(R.string.empty_privacy_note),
+                            footnoteIcon = Icons.Rounded.Lock,
+                            footnoteTint = StudioColors.SuccessGreen
+                        )
                     } else {
                         if (state.isExportPreviewMode) {
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(14.dp))
-                                    .background(ChromaColors.CyanMuted.copy(alpha = 0.35f))
-                                    .border(1.dp, ChromaColors.CyanAccent, RoundedCornerShape(14.dp))
+                                    .background(StudioColors.ElectricCyanContainer)
+                                    .border(1.dp, StudioColors.ElectricCyan, RoundedCornerShape(14.dp))
                                     .padding(12.dp),
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 Text(
                                     text = stringResource(R.string.export_preview_banner),
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = ChromaColors.CyanAccent
+                                    color = StudioColors.ElectricCyan
                                 )
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
@@ -369,14 +374,18 @@ fun StudioScreen(
                                         onClick = { onExitExportPreview(true) },
                                         modifier = Modifier.weight(1f)
                                     ) {
-                                        Text(text = stringResource(R.string.action_back_to_export), maxLines = 1)
+                                        Text(
+                                            text = stringResource(R.string.action_back_to_export),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
                                     }
                                     Button(
                                         onClick = { onStartExport(false) },
                                         modifier = Modifier.weight(1.2f),
                                         colors = ButtonDefaults.buttonColors(
-                                            containerColor = ChromaColors.CyanAccent,
-                                            contentColor = ChromaColors.Obsidian
+                                            containerColor = StudioColors.ElectricCyan,
+                                            contentColor = StudioColors.OnElectricCyan
                                         )
                                     ) {
                                         Icon(
@@ -384,8 +393,12 @@ fun StudioScreen(
                                             contentDescription = null,
                                             modifier = Modifier.size(16.dp)
                                         )
-                                        Spacer(modifier = Modifier.width(4.dp))
-                                        Text(text = stringResource(R.string.export_start), maxLines = 1)
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(
+                                            text = stringResource(R.string.export_start),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
                                     }
                                 }
                             }
@@ -408,6 +421,10 @@ fun StudioScreen(
                             onToggleHistogramOverlay = onToggleHistogramOverlay,
                             onExtractFrameToImage = onExtractFrameToImage
                         )
+
+                        if (state.isAnalyzingVideo) {
+                            StudioLoadingCard(message = stringResource(R.string.analyzing_video))
+                        }
 
                         state.analysisResult?.let { analysis ->
                             TechnicalMetadataRow(metadata = analysis.metadata)
@@ -522,9 +539,9 @@ fun StudioScreen(
 
         AlertDialog(
             onDismissRequest = onDismissExportErrorDialog,
-            containerColor = ChromaColors.SurfaceDark,
-            titleContentColor = ChromaColors.RoseAccent,
-            textContentColor = ChromaColors.TextPrimary,
+            containerColor = StudioColors.CardSurface,
+            titleContentColor = StudioColors.DestructiveRed,
+            textContentColor = StudioColors.TextPrimary,
             title = {
                 Text(
                     text = stringResource(R.string.export_error_dialog_title),
@@ -535,16 +552,16 @@ fun StudioScreen(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(ChromaColors.Obsidian)
-                        .border(1.dp, ChromaColors.RoseAccent.copy(alpha = 0.4f), RoundedCornerShape(10.dp))
-                        .padding(10.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(StudioColors.ObsidianDeep)
+                        .border(1.dp, StudioColors.DestructiveRed.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
+                        .padding(12.dp)
                 ) {
                     SelectionContainer {
                         Text(
                             text = state.exportErrorDialogDetails,
                             style = MaterialTheme.typography.labelSmall,
-                            color = ChromaColors.TextPrimary
+                            color = StudioColors.TextPrimary
                         )
                     }
                 }
@@ -556,8 +573,8 @@ fun StudioScreen(
                         copied = true
                     },
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = ChromaColors.CyanAccent,
-                        contentColor = ChromaColors.Obsidian
+                        containerColor = StudioColors.ElectricCyan,
+                        contentColor = StudioColors.OnElectricCyan
                     )
                 ) {
                     Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -567,7 +584,10 @@ fun StudioScreen(
             },
             dismissButton = {
                 TextButton(onClick = onDismissExportErrorDialog) {
-                    Text(text = stringResource(R.string.action_close))
+                    Text(
+                        text = stringResource(R.string.action_close),
+                        color = StudioColors.TextSecondary
+                    )
                 }
             }
         )
@@ -580,9 +600,9 @@ fun StudioScreen(
 
         AlertDialog(
             onDismissRequest = { },
-            containerColor = ChromaColors.SurfaceDark,
-            titleContentColor = ChromaColors.AmberAccent,
-            textContentColor = ChromaColors.TextPrimary,
+            containerColor = StudioColors.CardSurface,
+            titleContentColor = StudioColors.WarningAmber,
+            textContentColor = StudioColors.TextPrimary,
             title = {
                 Text(
                     text = stringResource(R.string.crash_dialog_title),
@@ -594,17 +614,17 @@ fun StudioScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(260.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(ChromaColors.Obsidian)
-                        .border(1.dp, ChromaColors.AmberAccent.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(StudioColors.ObsidianDeep)
+                        .border(1.dp, StudioColors.WarningAmber.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
                         .verticalScroll(rememberScrollState())
-                        .padding(10.dp)
+                        .padding(12.dp)
                 ) {
                     SelectionContainer {
                         Text(
                             text = state.lastCrashLog,
                             style = MaterialTheme.typography.labelSmall,
-                            color = ChromaColors.TextPrimary
+                            color = StudioColors.TextPrimary
                         )
                     }
                 }
@@ -616,8 +636,8 @@ fun StudioScreen(
                         copiedCrash = true
                     },
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = ChromaColors.CyanAccent,
-                        contentColor = ChromaColors.Obsidian
+                        containerColor = StudioColors.ElectricCyan,
+                        contentColor = StudioColors.OnElectricCyan
                     )
                 ) {
                     Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -627,102 +647,359 @@ fun StudioScreen(
             },
             dismissButton = {
                 TextButton(onClick = onClearLastCrashLog) {
-                    Text(text = stringResource(R.string.action_clear), color = ChromaColors.RoseAccent)
+                    Text(
+                        text = stringResource(R.string.action_clear),
+                        color = StudioColors.DestructiveRed
+                    )
                 }
             }
         )
     }
 }
 
+/**
+ * Minimal Home Hub Top App Bar: compact vector H emblem + "H Converter" title ONLY,
+ * followed by two accessible 48dp x 48dp icon buttons (Export Queue + Settings).
+ */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun EmptyStudioWelcome(onPickVideo: () -> Unit) {
+private fun HomeHubTopBar(
+    activeQueueCount: Int,
+    hasApiKey: Boolean,
+    onOpenQueueHub: () -> Unit,
+    onOpenSettings: () -> Unit
+) {
+    TopAppBar(
+        windowInsets = WindowInsets(0, 0, 0, 0),
+        colors = TopAppBarDefaults.topAppBarColors(
+            containerColor = StudioColors.ObsidianDeep,
+            titleContentColor = StudioColors.TextPrimary
+        ),
+        title = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                StudioBrandEmblem(size = 30.dp)
+                Text(
+                    text = stringResource(R.string.app_name),
+                    style = MaterialTheme.typography.titleLarge,
+                    color = StudioColors.TextPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        },
+        actions = {
+            IconButton(
+                onClick = onOpenQueueHub,
+                modifier = Modifier.size(48.dp)
+            ) {
+                if (activeQueueCount > 0) {
+                    BadgedBox(
+                        badge = {
+                            Badge(
+                                containerColor = StudioColors.ElectricCyan,
+                                contentColor = StudioColors.OnElectricCyan
+                            ) {
+                                Text(
+                                    text = activeQueueCount.toString(),
+                                    style = StudioTextStyles.TabularMetricSmall
+                                )
+                            }
+                        }
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.QueuePlayNext,
+                            contentDescription = stringResource(R.string.action_export_queue),
+                            tint = StudioColors.ElectricCyan
+                        )
+                    }
+                } else {
+                    Icon(
+                        imageVector = Icons.Rounded.QueuePlayNext,
+                        contentDescription = stringResource(R.string.action_export_queue),
+                        tint = StudioColors.TextSecondary
+                    )
+                }
+            }
+
+            IconButton(
+                onClick = onOpenSettings,
+                modifier = Modifier.size(48.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Settings,
+                    contentDescription = stringResource(R.string.action_settings),
+                    tint = if (hasApiKey) StudioColors.TextPrimary else StudioColors.WarningAmber
+                )
+            }
+        }
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun VideoEditorTopBar(
+    title: String,
+    canExport: Boolean,
+    onBack: () -> Unit,
+    onPickVideo: () -> Unit,
+    onOpenExport: () -> Unit
+) {
+    TopAppBar(
+        windowInsets = WindowInsets(0, 0, 0, 0),
+        colors = TopAppBarDefaults.topAppBarColors(
+            containerColor = StudioColors.ObsidianDeep,
+            titleContentColor = StudioColors.TextPrimary
+        ),
+        navigationIcon = {
+            IconButton(
+                onClick = onBack,
+                modifier = Modifier.size(48.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                    contentDescription = stringResource(R.string.action_back),
+                    tint = StudioColors.TextPrimary
+                )
+            }
+        },
+        title = {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium,
+                color = StudioColors.TextPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        },
+        actions = {
+            IconButton(
+                onClick = onPickVideo,
+                modifier = Modifier.size(48.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.FolderOpen,
+                    contentDescription = stringResource(R.string.action_change_video),
+                    tint = StudioColors.TextSecondary
+                )
+            }
+            Button(
+                onClick = onOpenExport,
+                enabled = canExport,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = StudioColors.ElectricCyan,
+                    contentColor = StudioColors.OnElectricCyan,
+                    disabledContainerColor = StudioColors.ElevatedSurface,
+                    disabledContentColor = StudioColors.TextMuted
+                ),
+                shape = RoundedCornerShape(10.dp),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                modifier = Modifier.padding(end = 8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.IosShare,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(modifier = Modifier.width(4.dp))
+                Text(
+                    text = stringResource(R.string.action_export),
+                    style = MaterialTheme.typography.labelLarge,
+                    maxLines = 1
+                )
+            }
+        }
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun PhotoEditorTopBar(
+    title: String,
+    activeQueueCount: Int,
+    onBack: () -> Unit,
+    onPickImages: () -> Unit,
+    onOpenQueueHub: () -> Unit
+) {
+    TopAppBar(
+        windowInsets = WindowInsets(0, 0, 0, 0),
+        colors = TopAppBarDefaults.topAppBarColors(
+            containerColor = StudioColors.ObsidianDeep,
+            titleContentColor = StudioColors.TextPrimary
+        ),
+        navigationIcon = {
+            IconButton(
+                onClick = onBack,
+                modifier = Modifier.size(48.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                    contentDescription = stringResource(R.string.action_back),
+                    tint = StudioColors.TextPrimary
+                )
+            }
+        },
+        title = {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium,
+                color = StudioColors.TextPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        },
+        actions = {
+            if (activeQueueCount > 0) {
+                IconButton(
+                    onClick = onOpenQueueHub,
+                    modifier = Modifier.size(48.dp)
+                ) {
+                    BadgedBox(
+                        badge = {
+                            Badge(
+                                containerColor = StudioColors.ElectricCyan,
+                                contentColor = StudioColors.OnElectricCyan
+                            ) {
+                                Text(
+                                    text = activeQueueCount.toString(),
+                                    style = StudioTextStyles.TabularMetricSmall
+                                )
+                            }
+                        }
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.QueuePlayNext,
+                            contentDescription = stringResource(R.string.action_export_queue),
+                            tint = StudioColors.ElectricCyan
+                        )
+                    }
+                }
+            }
+            IconButton(
+                onClick = onPickImages,
+                modifier = Modifier.size(48.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.PhotoLibrary,
+                    contentDescription = stringResource(R.string.img_add_more),
+                    tint = StudioColors.TextSecondary
+                )
+            }
+        }
+    )
+}
+
+@Composable
+private fun StudioBottomNavigationBar(
+    activeTab: HomeTab,
+    activeQueueCount: Int,
+    onSelectTab: (HomeTab) -> Unit
+) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = 28.dp)
-            .clip(RoundedCornerShape(24.dp))
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(ChromaColors.SurfaceCard, ChromaColors.SurfaceDark)
-                )
-            )
-            .border(1.dp, ChromaColors.BorderSubtle, RoundedCornerShape(24.dp))
-            .padding(28.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+            .background(StudioColors.CardSurface)
+            .navigationBarsPadding()
     ) {
-        Box(
-            modifier = Modifier
-                .size(72.dp)
-                .clip(CircleShape)
-                .background(ChromaColors.CyanMuted.copy(alpha = 0.45f))
-                .border(1.5.dp, ChromaColors.CyanAccent, CircleShape),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.AutoFixHigh,
-                contentDescription = null,
-                tint = ChromaColors.CyanAccent,
-                modifier = Modifier.size(34.dp)
-            )
-        }
-
-        Text(
-            text = stringResource(R.string.empty_title),
-            style = MaterialTheme.typography.titleLarge,
-            color = ChromaColors.TextPrimary,
-            textAlign = TextAlign.Center
+        HorizontalDivider(
+            thickness = 1.dp,
+            color = StudioColors.BorderSubtle
         )
-
-        Text(
-            text = stringResource(R.string.empty_description),
-            style = MaterialTheme.typography.bodyMedium,
-            color = ChromaColors.TextSecondary,
-            textAlign = TextAlign.Center
-        )
-
-        Button(
-            onClick = onPickVideo,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(52.dp),
-            colors = ButtonDefaults.buttonColors(
-                containerColor = ChromaColors.CyanAccent,
-                contentColor = ChromaColors.Obsidian
-            ),
-            shape = RoundedCornerShape(14.dp)
+        NavigationBar(
+            windowInsets = WindowInsets(0, 0, 0, 0),
+            containerColor = StudioColors.CardSurface,
+            contentColor = StudioColors.TextPrimary,
+            tonalElevation = 0.dp
         ) {
-            Icon(
-                imageVector = Icons.Rounded.VideoLibrary,
-                contentDescription = null,
-                modifier = Modifier.size(20.dp)
+            val itemColors = NavigationBarItemDefaults.colors(
+                selectedIconColor = StudioColors.ElectricCyan,
+                selectedTextColor = StudioColors.ElectricCyan,
+                indicatorColor = StudioColors.ElectricCyanContainer,
+                unselectedIconColor = StudioColors.TextSecondary,
+                unselectedTextColor = StudioColors.TextSecondary
             )
-            Spacer(modifier = Modifier.width(8.dp))
-            Text(
-                text = stringResource(R.string.action_import_video),
-                style = MaterialTheme.typography.labelLarge
-            )
-        }
 
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
-                .background(ChromaColors.Obsidian.copy(alpha = 0.65f))
-                .padding(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.Lock,
-                contentDescription = null,
-                tint = ChromaColors.EmeraldAccent,
-                modifier = Modifier.size(18.dp)
+            NavigationBarItem(
+                selected = activeTab == HomeTab.VIDEO,
+                onClick = { onSelectTab(HomeTab.VIDEO) },
+                icon = {
+                    Icon(
+                        imageVector = Icons.Rounded.VideoLibrary,
+                        contentDescription = stringResource(R.string.nav_video)
+                    )
+                },
+                label = {
+                    Text(
+                        text = stringResource(R.string.nav_video),
+                        style = MaterialTheme.typography.labelMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                },
+                colors = itemColors
             )
-            Text(
-                text = stringResource(R.string.empty_privacy_note),
-                style = MaterialTheme.typography.bodySmall,
-                color = ChromaColors.TextSecondary
+
+            NavigationBarItem(
+                selected = activeTab == HomeTab.IMAGES,
+                onClick = { onSelectTab(HomeTab.IMAGES) },
+                icon = {
+                    Icon(
+                        imageVector = Icons.Rounded.PhotoLibrary,
+                        contentDescription = stringResource(R.string.nav_images)
+                    )
+                },
+                label = {
+                    Text(
+                        text = stringResource(R.string.nav_images),
+                        style = MaterialTheme.typography.labelMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                },
+                colors = itemColors
+            )
+
+            NavigationBarItem(
+                selected = activeTab == HomeTab.HISTORY,
+                onClick = { onSelectTab(HomeTab.HISTORY) },
+                icon = {
+                    if (activeQueueCount > 0) {
+                        BadgedBox(
+                            badge = {
+                                Badge(
+                                    containerColor = StudioColors.ElectricCyan,
+                                    contentColor = StudioColors.OnElectricCyan
+                                ) {
+                                    Text(
+                                        text = activeQueueCount.toString(),
+                                        style = StudioTextStyles.TabularMetricSmall
+                                    )
+                                }
+                            }
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.History,
+                                contentDescription = stringResource(R.string.nav_history)
+                            )
+                        }
+                    } else {
+                        Icon(
+                            imageVector = Icons.Rounded.History,
+                            contentDescription = stringResource(R.string.nav_history)
+                        )
+                    }
+                },
+                label = {
+                    Text(
+                        text = stringResource(R.string.nav_history),
+                        style = MaterialTheme.typography.labelMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                },
+                colors = itemColors
             )
         }
     }

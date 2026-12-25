@@ -1,4 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="ic_launcher_background">#000000</color>
+    <color name="ic_launcher_background">#090E17</color>
+    <color name="studio_obsidian_deep">#090E17</color>
+    <color name="studio_card_surface">#121A28</color>
+    <color name="studio_electric_cyan">#00D8FF</color>
 </resources>

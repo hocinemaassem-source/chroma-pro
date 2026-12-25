@@ -3,9 +3,11 @@ package com.chromapro.studio
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Color as AndroidColor
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.PickVisualMediaRequest
@@ -52,7 +54,10 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT)
+        )
 
         setContent {
             val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -71,6 +76,9 @@ class MainActivity : AppCompatActivity() {
                         state = uiState,
                         player = viewModel.player,
                         onSelectHomeTab = viewModel::selectHomeTab,
+                        onOpenQueueHub = viewModel::openQueueHub,
+                        onExitVideoEditor = viewModel::exitVideoEditor,
+                        onExitPhotoEditor = viewModel::exitPhotoEditor,
                         onPickVideo = { openVideoLauncher.launch(arrayOf("video/*")) },
                         onPickImages = {
                             pickImagesLauncher.launch(

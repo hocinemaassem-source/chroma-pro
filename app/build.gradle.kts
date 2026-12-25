@@ -13,8 +13,8 @@ android {
         applicationId = "com.chromapro.studio"
         minSdk = 26
         targetSdk = 35
-        versionCode = 3
-        versionName = "2.0.0"
+        versionCode = 4
+        versionName = "2.1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -22,10 +22,35 @@ android {
         }
     }
 
+    signingConfigs {
+        create("release") {
+            val keystorePath = System.getenv("KEYSTORE_FILE")?.trim().orEmpty()
+            val storePass = System.getenv("KEYSTORE_PASSWORD")?.trim().orEmpty()
+            val alias = System.getenv("KEY_ALIAS")?.trim().orEmpty()
+            val keyPass = System.getenv("KEY_PASSWORD")?.trim().orEmpty()
+            if (
+                keystorePath.isNotEmpty() &&
+                file(keystorePath).exists() &&
+                storePass.isNotEmpty() &&
+                alias.isNotEmpty() &&
+                keyPass.isNotEmpty()
+            ) {
+                storeFile = file(keystorePath)
+                storePassword = storePass
+                keyAlias = alias
+                keyPassword = keyPass
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
+            val releaseSigning = signingConfigs.findByName("release")
+            if (releaseSigning?.storeFile != null) {
+                signingConfig = releaseSigning
+            }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
